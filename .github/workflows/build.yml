@@ -20,6 +20,7 @@ jobs:
 
       - name: Build arm64 dylib (Zero external dependencies)
         run: |
+          make clean
           make all
           make verify
 
