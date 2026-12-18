@@ -21,7 +21,7 @@ CFLAGS = \
 	-Wno-deprecated-declarations \
 	-install_name @rpath/$(DYLIB_NAME)
 
-FRAMEWORKS = -framework Foundation -framework UIKit -framework QuartzCore
+FRAMEWORKS = -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics
 
 .PHONY: all clean verify
 
