@@ -1,0 +1,31 @@
+name: Build WeTypeLiquidGlass.dylib
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios-dylib:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check Xcode & iPhoneOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build arm64 dylib (Zero external dependencies)
+        run: |
+          make all
+          make verify
+
+      - name: Upload WeTypeLiquidGlass.dylib Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeTypeLiquidGlass-arm64-dylib
+          path: build/WeTypeLiquidGlass.dylib
+          retention-days: 30
