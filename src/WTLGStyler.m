@@ -245,16 +245,17 @@ static void WTLGSetLayerBlockShadow(CALayer *layer, BOOL block) {
     BOOL highlighted = ([keyView isKindOfClass:[UIControl class]] && ((UIControl *)keyView).highlighted);
     [self applyKeyCapAppearance:keyCap role:role isDark:isDark highlighted:highlighted];
 
-    // 3. 清除文字残留白色阴影，仅在蓝色强调键上强制纯白字
+    // 3. 清除文字残留白色阴影，保证蓝色强调键文字纯白清晰
     for (UIView *sub in keyView.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
             UILabel *lbl = (UILabel *)sub;
             lbl.shadowColor = nil;
             lbl.shadowOffset = CGSizeZero;
             if (role == WTLGKeyRoleAccent) {
+                lbl.alpha = 1.0;
                 lbl.textColor = [UIColor whiteColor];
             } else {
-                lbl.textColor = isDark ? [UIColor colorWithWhite:1.0 alpha:0.96] : [UIColor colorWithWhite:0.0 alpha:0.90];
+                lbl.textColor = isDark ? [UIColor colorWithWhite:1.0 alpha:0.96] : [UIColor colorWithWhite:0.0 alpha:0.92];
             }
         }
     }
@@ -281,11 +282,11 @@ static void WTLGSetLayerBlockShadow(CALayer *layer, BOOL block) {
     keyCap.layer.borderWidth = 0.0;
     keyCap.layer.borderColor = NULL;
 
-    // 苹果官方底部 1pt 极细深色投影，绝无白色阴影
+    // 苹果官方底部 1pt 清晰深色投影（保留官方质感，绝无白色阴影）
     keyCap.layer.shadowColor = [cfg keyDropShadowColorForDark:isDark].CGColor;
     keyCap.layer.shadowOpacity = (float)[cfg keyDropShadowOpacityForDark:isDark];
     keyCap.layer.shadowOffset = CGSizeMake(0.0, 1.0);
-    keyCap.layer.shadowRadius = 0.5;
+    keyCap.layer.shadowRadius = isDark ? 0.4 : 0.35;
     keyCap.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:keyCap.bounds cornerRadius:keyCap.layer.cornerRadius].CGPath;
 }
 

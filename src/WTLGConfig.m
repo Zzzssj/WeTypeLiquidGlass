@@ -33,16 +33,16 @@
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithWhite:1.0 alpha:0.42];
+            return [UIColor colorWithWhite:1.0 alpha:0.44];
         }
         // 苹果官方深色主按键（通透浅灰玻璃）
-        return [UIColor colorWithWhite:1.0 alpha:0.28];
+        return [UIColor colorWithWhite:1.0 alpha:0.30];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:0.96];
+        return [UIColor colorWithRed:0.89 green:0.90 blue:0.92 alpha:1.0];
     }
-    // 苹果官方浅色主按键（纯净白）
-    return [UIColor colorWithWhite:1.0 alpha:0.96];
+    // 苹果官方浅色主按键（纯净 #FFFFFF，不发灰）
+    return [UIColor whiteColor];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -51,13 +51,13 @@
             return [UIColor colorWithWhite:1.0 alpha:0.28];
         }
         // 苹果官方深色功能键（低透明深灰玻璃）
-        return [UIColor colorWithWhite:1.0 alpha:0.12];
+        return [UIColor colorWithWhite:1.0 alpha:0.14];
     }
     if (highlighted) {
-        return [UIColor colorWithWhite:1.0 alpha:0.92];
+        return [UIColor whiteColor];
     }
-    // 苹果官方浅色功能键（原生冷灰半透明）
-    return [UIColor colorWithRed:0.68 green:0.70 blue:0.74 alpha:0.48];
+    // 苹果官方浅色功能键（轻透冷灰，叠在 iOS 27 原生浅灰玻璃上呈清透 #D7DAE0，不再发暗发闷）
+    return [UIColor colorWithRed:0.74 green:0.76 blue:0.80 alpha:0.36];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -65,9 +65,9 @@
         return [UIColor colorWithRed:0.0 green:0.40 blue:0.88 alpha:1.0];
     }
     if (isDark) {
-        return [UIColor colorWithRed:0.04 green:0.52 blue:1.0 alpha:1.0];
+        return [UIColor colorWithRed:0.039 green:0.518 blue:1.0 alpha:1.0];
     }
-    return [UIColor colorWithRed:0.0 green:0.48 blue:1.0 alpha:1.0];
+    return [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
 }
 
 - (UIColor *)keyDropShadowColorForDark:(BOOL)isDark {
@@ -75,7 +75,8 @@
 }
 
 - (CGFloat)keyDropShadowOpacityForDark:(BOOL)isDark {
-    return isDark ? 0.28 : 0.14;
+    // 还原苹果官方键盘清晰的 1pt 底部微投影
+    return isDark ? 0.45 : 0.28;
 }
 
 @end
