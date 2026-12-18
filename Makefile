@@ -7,6 +7,7 @@ SRCS = \
 	src/WTLGKeyboardClassifier.m \
 	src/WTLGStyler.m \
 	src/WTLGInspector.m \
+	src/WTLGAppGroupFix.m \
 	src/WTLGHooks.m
 
 CC = xcrun -sdk iphoneos clang

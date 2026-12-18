@@ -5,6 +5,7 @@
 #import "WTLGConfig.h"
 #import "WTLGStyler.h"
 #import "WTLGInspector.h"
+#import "WTLGAppGroupFix.h"
 
 __weak static UIView *gWTLGActiveKeyboardRootView = nil;
 
@@ -131,8 +132,9 @@ static void WTLGInitialize(void) {
         BOOL isAppExtension = [bundlePath hasSuffix:@".appex"] ||
                               [bundleID rangeOfString:@"keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound;
 
-        // 无论注入主 App 还是 Keyboard Extension 均安全初始化；
-        // 仅在 Keyboard Extension 中真正触发 UIInputViewController 样式渲染
+        // 主 App 与 Keyboard Extension 均安装 App Group 自签防闪退修复
+        WTLGInstallAppGroupFix();
+
         os_log(OS_LOG_DEFAULT, "[WeTypeLiquidGlass] Loaded in %{public}@ (isExtension=%d)",
                bundleID, isAppExtension);
 

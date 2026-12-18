@@ -96,20 +96,24 @@ static void WTLGSetLayerBlockShadow(CALayer *layer, BOOL block) {
 
 - (UIVisualEffect *)preferredGlassEffectForDark:(BOOL)isDark {
     if ([WTLGConfig sharedConfig].preferNativeLiquidGlass) {
-        // 运行时动态检测 iOS 26+ 原生 UIGlassEffect，低版本 Xcode 编译零报错，高版本真机自动启用液态玻璃
-        Class glassCls = NSClassFromString(@"UIGlassEffect");
-        if (glassCls) {
-            SEL styleSel = NSSelectorFromString(@"effectWithStyle:");
-            if ([glassCls respondsToSelector:styleSel]) {
-                id effect = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, styleSel, 0);
+        @try {
+            // 运行时动态检测 iOS 26/27 原生 UIGlassEffect，低版本 Xcode 编译零报错，高版本真机自动启用液态玻璃
+            Class glassCls = NSClassFromString(@"UIGlassEffect");
+            if (glassCls) {
+                SEL styleSel = NSSelectorFromString(@"effectWithStyle:");
+                if ([glassCls respondsToSelector:styleSel]) {
+                    id effect = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, styleSel, 0);
+                    if ([effect isKindOfClass:[UIVisualEffect class]]) {
+                        return (UIVisualEffect *)effect;
+                    }
+                }
+                id effect = [[glassCls alloc] init];
                 if ([effect isKindOfClass:[UIVisualEffect class]]) {
                     return (UIVisualEffect *)effect;
                 }
             }
-            id effect = [[glassCls alloc] init];
-            if ([effect isKindOfClass:[UIVisualEffect class]]) {
-                return (UIVisualEffect *)effect;
-            }
+        } @catch (__unused NSException *ex) {
+            // 若系统版本 API 签名变化，安全回退到系统超薄毛玻璃
         }
     }
     return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
