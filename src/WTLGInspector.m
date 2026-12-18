@@ -52,7 +52,8 @@ static const NSInteger kWTLGToastViewTag = 0x57544C03;
 
 - (NSString *)dumpHierarchyForRootView:(UIView *)rootView {
     NSMutableString *out = [NSMutableString string];
-    WTLGKeyboardMode mode = [WTLGKeyboardClassifier detectModeForRootView:rootView];
+    WTLGKeyboardMode mode = WTLGKeyboardModeOther;
+    [WTLGKeyboardClassifier findActiveKeyPanelInRootView:rootView outMode:&mode];
     NSString *modeName = (mode == WTLGKeyboardModeT9Pinyin) ? @"T9Pinyin"
                         : (mode == WTLGKeyboardModeNumberPad ? @"NumberPad" : @"Other");
     BOOL isDark = (rootView.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);

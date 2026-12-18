@@ -17,13 +17,13 @@ BOOL WTLGIsInsideInternalStylePass(void);
 
 + (instancetype)sharedStyler;
 
-/// 防抖调度：在同一 RunLoop 内合并多次 layoutSubviews，避免高频重绘耗电
+/// 防抖调度：在同一 RunLoop 内合并多次 layoutSubviews
 - (void)scheduleStylePassForRootView:(UIView *)rootView;
 
-/// 立即对键盘根视图执行一次模式识别与样式应用
+/// 对键盘根视图执行一次模式识别、5 列均分布局与官方配色覆盖
 - (void)applyStyleToRootView:(UIView *)rootView;
 
-/// 当按键高亮状态变化时，同步更新 Liquid Glass 按键帽颜色
+/// 当按键高亮状态变化时，同步更新按键颜色
 - (void)updateHighlightState:(BOOL)highlighted forKeyView:(UIView *)keyView;
 
 @end

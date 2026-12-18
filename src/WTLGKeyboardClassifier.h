@@ -7,16 +7,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak) UIView *view;
 @property (nonatomic, assign) WTLGKeyRole role;
 @property (nonatomic, copy) NSString *detectedText;
-@property (nonatomic, assign) CGRect frameInRoot;
 @end
 
 @interface WTLGKeyboardClassifier : NSObject
 
-/// 分析键盘根视图，判断当前是否为九宫格拼音或数字键盘
-+ (WTLGKeyboardMode)detectModeForRootView:(UIView *)rootView;
+/// 定位微信输入法内部的键盘主面板（如 WBKeyboardView -> WBT9Panel / 数字面板），绝不触碰 WBTopBar
++ (nullable UIView *)findActiveKeyPanelInRootView:(UIView *)rootView outMode:(WTLGKeyboardMode *)outMode;
 
-/// 提取当前键盘面板中的所有按键视图，并标注每个按键的角色（主按键 / 功能键 / 强调键）
-+ (NSArray<WTLGKeyCandidate *> *)collectKeysInRootView:(UIView *)rootView mode:(WTLGKeyboardMode)mode;
+/// 仅返回该面板下的按键视图及角色（严格限定在面板内部）
++ (NSArray<WTLGKeyCandidate *> *)collectKeysInPanel:(UIView *)panel mode:(WTLGKeyboardMode)mode;
 
 @end
 
