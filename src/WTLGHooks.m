@@ -369,6 +369,12 @@ __attribute__((constructor))
 static void WTLGInitialize(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+        // 进程级防重入锁：确保即使同名/改名副本被同一进程加载两次，也只初始化一次
+        if (getenv("WTLG_INITIALIZED_IN_PROCESS") != NULL) {
+            return;
+        }
+        setenv("WTLG_INITIALIZED_IN_PROCESS", "1", 1);
+
         NSString *bundlePath = NSBundle.mainBundle.bundlePath ?: @"";
         NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
         BOOL isAppExtension = [bundlePath hasSuffix:@".appex"] ||

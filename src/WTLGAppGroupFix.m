@@ -109,6 +109,13 @@ static void WTLGSwizzleAppGroupMethod(Class cls, SEL origSel, SEL swizSel) {
 void WTLGInstallAppGroupFix(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+        // 进程级防重入锁：防止主程序同时加载 WeTypeAppFix.dylib 与 WeTypeLiquidGlass.dylib 时重复交换方法导致“负负得正”失效
+        if (getenv("WTLG_APPGROUP_FIX_INSTALLED") != NULL) {
+            os_log(OS_LOG_DEFAULT, "[WeTypeLiquidGlass] App Group fix already active in process, skipping duplicate install.");
+            return;
+        }
+        setenv("WTLG_APPGROUP_FIX_INSTALLED", "1", 1);
+
         WTLGSwizzleAppGroupMethod([NSFileManager class],
                                   @selector(containerURLForSecurityApplicationGroupIdentifier:),
                                   @selector(wtlg_containerURLForSecurityApplicationGroupIdentifier:));
