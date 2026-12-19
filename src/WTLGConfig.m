@@ -7,7 +7,6 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
         return NO;
     }
     if (a < 0.05) return NO;
-    // 微信绿典型范围：#07C160 / #2AAE67 / #1AAD19 / #22C55E 等
     return (r < 0.38 && g > 0.48 && g > r + 0.16 && g > b + 0.06);
 }
 
@@ -32,8 +31,6 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
         _horizontalOuterMargin = 5.0;
         _horizontalKeyGap = 6.0;
         _keyCornerRadius = 8.5;
-
-        // 键帽字号缩小 1.8pt，视觉更精致接近苹果原生
         _keycapFontSizeDelta = -1.8;
     }
     return self;
@@ -46,34 +43,36 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     return [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0]; // #007AFF
 }
 
-#pragma mark - iOS 27 Official Liquid Glass Key Colors
+#pragma mark - iOS 27 Official Key Colors (Light & Dark)
 
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithWhite:1.0 alpha:0.46];
+            return [UIColor colorWithRed:0.46 green:0.46 blue:0.49 alpha:0.94];
         }
-        return [UIColor colorWithWhite:1.0 alpha:0.30];
+        // 使用真实深灰 RGB（即使底层忽略 alpha 也不会发白），贴近苹果深色键盘 #545458
+        return [UIColor colorWithRed:0.33 green:0.33 blue:0.35 alpha:0.90];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.86 green:0.88 blue:0.90 alpha:1.0];
+        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:1.0];
     }
-    // 浅色模式纯净纯白，与苹果原生键盘一致
-    return [UIColor whiteColor];
+    // 纯净冷雪白（消除任何偏黄感）
+    return [UIColor colorWithRed:0.992 green:0.996 blue:1.0 alpha:1.0];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithWhite:1.0 alpha:0.28];
+            return [UIColor colorWithRed:0.33 green:0.33 blue:0.35 alpha:0.92];
         }
-        return [UIColor colorWithWhite:1.0 alpha:0.13];
+        // 苹果官方深色功能键 #323236
+        return [UIColor colorWithRed:0.20 green:0.20 blue:0.22 alpha:0.90];
     }
     if (highlighted) {
-        return [UIColor whiteColor];
+        return [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1.0];
     }
-    // iOS 27 浅色液态玻璃功能键：清透极浅银白灰（不再沉闷发暗）
-    return [UIColor colorWithRed:0.84 green:0.86 blue:0.89 alpha:0.65];
+    // iOS 27 浅色功能键：清透冷银灰（既明显区分主白键，又不沉闷发暗）
+    return [UIColor colorWithRed:0.845 green:0.862 blue:0.890 alpha:0.94];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -84,15 +83,11 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 }
 
 - (UIColor *)keyShadowColorForDark:(BOOL)isDark {
-    // 走 WeType 原生 shadowColorForCurrentState，彻底消除白色阴影同时完整保留原生按下阴影
-    if (isDark) {
-        return [UIColor colorWithWhite:0.0 alpha:0.42];
-    }
-    return [UIColor colorWithWhite:0.0 alpha:0.24];
+    // 彻底去掉静态按键底部的灰色阴影线
+    return [UIColor clearColor];
 }
 
 - (UIColor *)candidateTextColorForDark:(BOOL)isDark {
-    // 候选字采用苹果官方纯黑（浅色）/ 纯白（深色）
     return isDark ? [UIColor whiteColor] : [UIColor blackColor];
 }
 

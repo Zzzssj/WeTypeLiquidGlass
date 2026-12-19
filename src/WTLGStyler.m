@@ -11,6 +11,116 @@ const NSInteger kWTLGReturnIconTag   = 0x57544C04;
 static const void *kWTLGPendingScheduleAssocKey = &kWTLGPendingScheduleAssocKey;
 static const void *kWTLGOrigFontSizeAssocKey    = &kWTLGOrigFontSizeAssocKey;
 static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
+static const void *kWTLGReturnActiveAssocKey    = &kWTLGReturnActiveAssocKey;
+static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
+
+__weak static UIInputViewController *gWTLGActiveInputVC = nil;
+
+void WTLGSetActiveInputViewController(UIInputViewController * _Nullable vc) {
+    if (vc) gWTLGActiveInputVC = vc;
+}
+
+BOOL WTLGIsDarkAppearance(UIView * _Nullable view) {
+    if (view && view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
+        return YES;
+    }
+    UIInputViewController *vc = gWTLGActiveInputVC;
+    if (vc) {
+        if (vc.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return YES;
+        }
+        if (vc.view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return YES;
+        }
+        if (vc.textDocumentProxy.keyboardAppearance == UIKeyboardAppearanceDark) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static id WTLGCallObjGetter(id obj, SEL sel) {
+    if (!obj || !sel || ![obj respondsToSelector:sel]) return nil;
+    return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+/// 读取 WeType 原生键名（key.item.config.name），例如 "SYMB", "123", "T9_123", "DEL", "SPACE", "RETURN"
+static NSString *WTLGNativeKeyName(UIView *keyView) {
+    id item = WTLGCallObjGetter(keyView, NSSelectorFromString(@"item"));
+    id config = WTLGCallObjGetter(item, NSSelectorFromString(@"config"));
+    id name = WTLGCallObjGetter(config, NSSelectorFromString(@"name"));
+    if (![name isKindOfClass:[NSString class]]) return nil;
+    NSString *v = [[((NSString *)name) stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"[]"]] uppercaseString];
+    if ([v hasPrefix:@"KEY_"]) {
+        v = [v substringFromIndex:4];
+    }
+    return v;
+}
+
+/// 像素级绿转苹果蓝：保留白底与抗锯齿边缘，仅将绿色笔画替换为苹果蓝
+static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) {
+    if (!source || !source.CGImage) return source;
+
+    CGImageRef cgImg = source.CGImage;
+    size_t width = CGImageGetWidth(cgImg);
+    size_t height = CGImageGetHeight(cgImg);
+    if (width == 0 || height == 0 || width > 512 || height > 512) return source;
+
+    size_t bytesPerRow = width * 4;
+    unsigned char *pixels = calloc(height * bytesPerRow, sizeof(unsigned char));
+    if (!pixels) return source;
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(pixels, width, height, 8, bytesPerRow, cs,
+                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    if (!ctx) {
+        CGColorSpaceRelease(cs);
+        free(pixels);
+        return source;
+    }
+
+    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), cgImg);
+
+    // 目标苹果蓝 RGB
+    double targetR = isDark ? 10.0  : 0.0;
+    double targetG = isDark ? 132.0 : 122.0;
+    double targetB = 255.0;
+
+    for (size_t i = 0; i < width * height; i++) {
+        unsigned char *p = pixels + i * 4;
+        unsigned char a = p[3];
+        if (a < 10) continue;
+
+        // 反预乘得到真实 RGB
+        double af = a / 255.0;
+        double r = MIN(255.0, p[0] / af);
+        double g = MIN(255.0, p[1] / af);
+        double b = MIN(255.0, p[2] / af);
+
+        // 仅命中绿色笔画像素（白底 r≈g≈b≈255 不会被命中！）
+        double greenExcess = g - MAX(r, b);
+        if (greenExcess > 16.0 && g > 70.0) {
+            // 平滑过渡保留边缘抗锯齿
+            double t = MIN(1.0, (greenExcess - 16.0) / 40.0);
+            double nr = r * (1.0 - t) + targetR * t;
+            double ng = g * (1.0 - t) + targetG * t;
+            double nb = b * (1.0 - t) + targetB * t;
+
+            p[0] = (unsigned char)MIN(255.0, round(nr * af));
+            p[1] = (unsigned char)MIN(255.0, round(ng * af));
+            p[2] = (unsigned char)MIN(255.0, round(nb * af));
+        }
+    }
+
+    CGImageRef outCG = CGBitmapContextCreateImage(ctx);
+    UIImage *result = outCG ? [UIImage imageWithCGImage:outCG scale:source.scale orientation:source.imageOrientation] : source;
+    if (outCG) CGImageRelease(outCG);
+    CGContextRelease(ctx);
+    CGColorSpaceRelease(cs);
+    free(pixels);
+
+    return [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
 
 @implementation WTLGStyler
 
@@ -42,19 +152,17 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     });
 }
 
-#pragma mark - Panel & Role Queries (for native WBKeyView hooks)
+#pragma mark - Panel & Role Queries (Native Key Name Based)
 
 - (BOOL)isKeyViewInTargetPanel:(UIView *)keyView outRole:(WTLGKeyRole *)outRole {
     if (!keyView || !keyView.superview) return NO;
     UIView *panel = keyView.superview;
     NSString *panelCls = NSStringFromClass([panel class]);
 
-    // 快速判断：是否在 T9 面板内
     BOOL isT9 = ([panelCls rangeOfString:@"T9" options:NSCaseInsensitiveSearch].location != NSNotFound);
     BOOL isTarget = isT9;
 
     if (!isTarget && [panelCls hasPrefix:@"WB"] && [panelCls rangeOfString:@"Panel" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-        // 检查是否为数字面板（含 0-9 且不含 QWERTY）
         NSMutableSet<NSString *> *digits = [NSMutableSet set];
         NSMutableSet<NSString *> *letters = [NSMutableSet set];
         for (UIView *sub in panel.subviews) {
@@ -87,11 +195,11 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     NSString *clsName = NSStringFromClass([keyView class]);
 
     if ([clsName isEqualToString:@"WBReturnKeyView"]) {
-        NSString *title = [self currentReturnTitleForKeyView:keyView];
-        if ([title isEqualToString:@"换行"]) {
-            return WTLGKeyRoleSecondary;
+        NSNumber *activeNum = objc_getAssociatedObject(keyView, kWTLGReturnActiveAssocKey);
+        if (activeNum) {
+            return activeNum.boolValue ? WTLGKeyRoleAccent : WTLGKeyRoleSecondary;
         }
-        return WTLGKeyRoleAccent;
+        return WTLGKeyRoleSecondary;
     }
     if ([clsName isEqualToString:@"WBNewlineKeyView"]) {
         return WTLGKeyRoleSecondary;
@@ -102,6 +210,32 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
         }
     }
 
+    // 优先使用 WeType 原生键名（首帧即可 100% 精准命中，杜绝初始化变白、点击变灰）
+    NSString *nativeName = WTLGNativeKeyName(keyView);
+    if (nativeName.length > 0) {
+        if ([nativeName isEqualToString:@"SPACE"] || [nativeName containsString:@"SPACE"]) {
+            return WTLGKeyRolePrimary;
+        }
+        static NSSet<NSString *> *secondaryNames = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            secondaryNames = [NSSet setWithObjects:
+                @"SYMB", @"SYMBOL", @"SYMBOLS", @"123", @"T9_123", @"NUM", @"NUMBER",
+                @"DEL", @"DELETE", @"BACKSPACE", @"NEWLINE", @"REINPUT", @"CLEAR",
+                @"RETURN", @"ENTER", @"SWITCH", @"CHANGE", @"BACK", @"SHIFT", @"EMOTION", @"EMOJI",
+                nil];
+        });
+        if ([secondaryNames containsObject:nativeName]) {
+            return WTLGKeyRoleSecondary;
+        }
+        if ([nativeName containsString:@"DEL"] || [nativeName containsString:@"SYMB"] ||
+            [nativeName containsString:@"123"] || [nativeName containsString:@"BACK"] ||
+            [nativeName containsString:@"SWITCH"] || [nativeName containsString:@"CHANGE"]) {
+            return WTLGKeyRoleSecondary;
+        }
+    }
+
+    // 兜底：文案与列位置判定
     NSString *text = @"";
     for (UIView *sub in keyView.subviews) {
         if ([sub isKindOfClass:[UILabel class]] && ((UILabel *)sub).text.length > 0) {
@@ -116,8 +250,7 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     }
 
     CGFloat panelW = keyView.superview ? keyView.superview.bounds.size.width : 0;
-    if (panelW > 100.0) {
-        // 宽空格键（跨 2 列）-> 主按键
+    if (panelW > 100.0 && keyView.frame.size.width > 10.0) {
         if (keyView.frame.size.width > panelW * 0.30) {
             return WTLGKeyRolePrimary;
         }
@@ -136,22 +269,17 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
         return;
     }
 
-    // 1. 全局把微信绿转为苹果蓝（含 Logo、工具栏红/绿点、状态图标等）
     [self recolorWeChatGreenToAppleBlueInView:rootView];
 
-    // 2. 定位九宫格拼音 / 数字面板
     WTLGKeyboardMode mode = WTLGKeyboardModeOther;
     UIView *panel = [WTLGKeyboardClassifier findActiveKeyPanelInRootView:rootView outMode:&mode];
     if (!panel || mode == WTLGKeyboardModeOther) {
         return;
     }
 
-    BOOL isDark = (rootView.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-
-    // 3. 保持键盘主容器透明，透出 iOS 27 原生液态玻璃底板
+    BOOL isDark = WTLGIsDarkAppearance(rootView);
     [self clearAncestorsBackgroundFromPanel:panel upToRoot:rootView];
 
-    // 4. 遍历面板内按键：5 列均分 + 键帽字号微缩 + 回车键图标 + 左侧符号栏底色同步
     NSArray<WTLGKeyCandidate *> *keys = [WTLGKeyboardClassifier collectKeysInPanel:panel mode:mode];
     CGFloat panelW = panel.bounds.size.width;
 
@@ -159,16 +287,14 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
         UIView *keyView = item.view;
         if (!keyView) continue;
 
-        // 清理可能残留的旧版伪造 keyCap
         UIView *oldCap = [keyView viewWithTag:kWTLGKeyCapViewTag];
         if (oldCap) [oldCap removeFromSuperview];
 
-        // 5 列精确均分（仅调整 X 轴，Y 轴高度完全保留）
         [self applyEqualFiveColumnFrameToKeyView:keyView panelWidth:panelW isDark:isDark];
 
-        // 键帽字号微缩（不影响回车键图标）
         if ([NSStringFromClass([keyView class]) isEqualToString:@"WBReturnKeyView"]) {
-            [self updateReturnIconForKeyView:keyView titleOverride:nil];
+            NSNumber *activeNum = objc_getAssociatedObject(keyView, kWTLGReturnActiveAssocKey);
+            [self updateReturnIconForKeyView:keyView isActiveBlue:activeNum.boolValue];
         } else {
             [self applyCompactKeycapFontToKeyView:keyView];
         }
@@ -227,7 +353,6 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
         keyView.frame = f;
     }
 
-    // 同步按键内部文字、图标、符号滚动列表的宽度（保持居中）
     CGFloat w = keyView.bounds.size.width;
     CGFloat h = keyView.bounds.size.height;
 
@@ -268,7 +393,7 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     }
 }
 
-#pragma mark - Compact Keycap Font Size (Requirement #8)
+#pragma mark - Compact Keycap Font Size
 
 - (void)applyCompactKeycapFontToKeyView:(UIView *)keyView {
     CGFloat delta = [WTLGConfig sharedConfig].keycapFontSizeDelta;
@@ -291,17 +416,14 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     }
 }
 
-#pragma mark - Return Key PNG Icons (Requirement #6)
+#pragma mark - Return Key PNG Icons (Respects Active Blue vs Inactive Grey)
 
 - (NSString *)currentReturnTitleForKeyView:(UIView *)returnKeyView {
     NSString *cached = objc_getAssociatedObject(returnKeyView, kWTLGReturnTitleAssocKey);
-    SEL mainTextSel = NSSelectorFromString(@"mainTextForCurrentState");
-    if ([returnKeyView respondsToSelector:mainTextSel]) {
-        id result = ((id (*)(id, SEL))objc_msgSend)(returnKeyView, mainTextSel);
-        if ([result isKindOfClass:[NSString class]] && ((NSString *)result).length > 0) {
-            objc_setAssociatedObject(returnKeyView, kWTLGReturnTitleAssocKey, result, OBJC_ASSOCIATION_COPY_NONATOMIC);
-            return (NSString *)result;
-        }
+    id result = WTLGCallObjGetter(returnKeyView, NSSelectorFromString(@"mainTextForCurrentState"));
+    if ([result isKindOfClass:[NSString class]] && ((NSString *)result).length > 0) {
+        objc_setAssociatedObject(returnKeyView, kWTLGReturnTitleAssocKey, result, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        return (NSString *)result;
     }
     for (UIView *sub in returnKeyView.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
@@ -315,13 +437,11 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     return cached ?: @"";
 }
 
-- (void)updateReturnIconForKeyView:(UIView *)returnKeyView titleOverride:(NSString *)titleOverride {
+- (void)updateReturnIconForKeyView:(UIView *)returnKeyView isActiveBlue:(BOOL)isActiveBlue {
     if (!returnKeyView) return;
-    if (titleOverride.length > 0) {
-        objc_setAssociatedObject(returnKeyView, kWTLGReturnTitleAssocKey, titleOverride, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    }
+    objc_setAssociatedObject(returnKeyView, kWTLGReturnActiveAssocKey, @(isActiveBlue), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    NSString *title = titleOverride.length > 0 ? titleOverride : [self currentReturnTitleForKeyView:returnKeyView];
+    NSString *title = [self currentReturnTitleForKeyView:returnKeyView];
     UIImage *icon = WTLGReturnIconForTitle(title);
 
     UIImageView *iconView = (UIImageView *)[returnKeyView viewWithTag:kWTLGReturnIconTag];
@@ -333,7 +453,6 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
         return;
     }
 
-    // 隐藏原文字标签，显示对应名称的 PNG 图标
     for (UIView *sub in returnKeyView.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
             sub.hidden = YES;
@@ -356,44 +475,37 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
                                 (returnKeyView.bounds.size.height - iconSide) * 0.5,
                                 iconSide, iconSide);
 
-    BOOL isDark = (returnKeyView.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-    WTLGKeyRole role = [self roleForKeyView:returnKeyView];
-    if (role == WTLGKeyRoleAccent) {
+    BOOL isDark = WTLGIsDarkAppearance(returnKeyView);
+    if (isActiveBlue) {
         iconView.tintColor = [UIColor whiteColor];
     } else {
-        iconView.tintColor = isDark ? [UIColor whiteColor] : [UIColor colorWithWhite:0.0 alpha:0.88];
+        // 无输入内容时为浅灰功能键，图标用深灰/白与官方一致
+        iconView.tintColor = isDark ? [UIColor colorWithWhite:1.0 alpha:0.65] : [UIColor colorWithWhite:0.0 alpha:0.45];
     }
     [returnKeyView bringSubviewToFront:iconView];
 }
 
-#pragma mark - Candidate Official Black/White Color (Requirement #4)
+#pragma mark - Candidate Official Black/White Color
 
 - (void)applyOfficialCandidateStyleToCell:(UIView *)cell {
     if (!cell) return;
-    BOOL isDark = (cell.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    BOOL isDark = WTLGIsDarkAppearance(cell);
     UIColor *targetColor = [[WTLGConfig sharedConfig] candidateTextColorForDark:isDark];
 
-    // 处理聚焦背景层（若为微信绿则替换为苹果淡灰）
-    SEL bgLayerSel = NSSelectorFromString(@"backgroundLayer");
-    if ([cell respondsToSelector:bgLayerSel]) {
-        id layerObj = ((id (*)(id, SEL))objc_msgSend)(cell, bgLayerSel);
-        if ([layerObj isKindOfClass:[CALayer class]]) {
-            CALayer *bgLayer = (CALayer *)layerObj;
-            if (bgLayer.backgroundColor) {
-                UIColor *bgCol = [UIColor colorWithCGColor:bgLayer.backgroundColor];
-                if (WTLGIsWeChatGreen(bgCol)) {
-                    bgLayer.backgroundColor = [[WTLGConfig sharedConfig] candidateHighlightBgForDark:isDark].CGColor;
-                }
+    id layerObj = WTLGCallObjGetter(cell, NSSelectorFromString(@"backgroundLayer"));
+    if ([layerObj isKindOfClass:[CALayer class]]) {
+        CALayer *bgLayer = (CALayer *)layerObj;
+        if (bgLayer.backgroundColor) {
+            UIColor *bgCol = [UIColor colorWithCGColor:bgLayer.backgroundColor];
+            if (WTLGIsWeChatGreen(bgCol)) {
+                bgLayer.backgroundColor = [[WTLGConfig sharedConfig] candidateHighlightBgForDark:isDark].CGColor;
             }
         }
     }
 
-    // 处理候选字文本颜色（将微信绿首候选字改为苹果官方纯黑/纯白）
     UILabel *label = nil;
-    if ([cell respondsToSelector:@selector(textLabel)]) {
-        id l = ((id (*)(id, SEL))objc_msgSend)(cell, @selector(textLabel));
-        if ([l isKindOfClass:[UILabel class]]) label = (UILabel *)l;
-    }
+    id l = WTLGCallObjGetter(cell, @selector(textLabel));
+    if ([l isKindOfClass:[UILabel class]]) label = (UILabel *)l;
     if (!label) {
         for (UIView *sub in cell.subviews) {
             if ([sub isKindOfClass:[UILabel class]]) {
@@ -425,32 +537,38 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     }
 }
 
-#pragma mark - Logo & Global WeChat Green -> Apple Blue (Requirements #5 & #7)
+#pragma mark - Pixel-Level Logo Green -> Apple Blue (Preserves White Circle)
 
 - (void)applyAppleBlueToLogoButton:(UIButton *)logoButton {
     if (![logoButton isKindOfClass:[UIButton class]]) return;
-    BOOL isDark = (logoButton.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-    UIColor *appleBlue = [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
+    BOOL isDark = WTLGIsDarkAppearance(logoButton);
 
-    logoButton.tintColor = appleBlue;
-    UIControlState states[] = { UIControlStateNormal, UIControlStateHighlighted, UIControlStateSelected };
-    for (int i = 0; i < 3; i++) {
-        UIImage *img = [logoButton imageForState:states[i]];
-        if (img && img.renderingMode != UIImageRenderingModeAlwaysTemplate) {
-            [logoButton setImage:[img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:states[i]];
-        }
+    UIImage *origImg = objc_getAssociatedObject(logoButton, kWTLGLogoOrigImageAssocKey);
+    if (!origImg) {
+        UIImage *cur = [logoButton imageForState:UIControlStateNormal] ?: logoButton.imageView.image;
+        if (!cur) return;
+        origImg = cur;
+        objc_setAssociatedObject(logoButton, kWTLGLogoOrigImageAssocKey, origImg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (logoButton.imageView) {
-        logoButton.imageView.tintColor = appleBlue;
-        if (logoButton.imageView.image && logoButton.imageView.image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
-            logoButton.imageView.image = [logoButton.imageView.image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        }
+
+    static UIImage *cachedLightLogo = nil;
+    static UIImage *cachedDarkLogo = nil;
+    UIImage *recolored = isDark ? cachedDarkLogo : cachedLightLogo;
+    if (!recolored) {
+        recolored = WTLGRecolorGreenPixelsToAppleBlue(origImg, isDark);
+        if (isDark) cachedDarkLogo = recolored;
+        else cachedLightLogo = recolored;
+    }
+
+    if ([logoButton imageForState:UIControlStateNormal] != recolored) {
+        [logoButton setImage:recolored forState:UIControlStateNormal];
+        [logoButton setImage:recolored forState:UIControlStateHighlighted];
     }
 }
 
 - (void)recolorWeChatGreenToAppleBlueInView:(UIView *)rootView {
     if (!rootView) return;
-    BOOL isDark = (rootView.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    BOOL isDark = WTLGIsDarkAppearance(rootView);
     UIColor *appleBlue = [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
     [self recolorGreenRecursive:rootView appleBlue:appleBlue depth:0];
 }
@@ -467,7 +585,6 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     }
     if ([view isKindOfClass:[UILabel class]]) {
         UILabel *lbl = (UILabel *)view;
-        // 候选词条内的绿字交给 applyOfficialCandidateStyleToCell 转为黑/白，其余绿字转苹果蓝
         BOOL insideCandidate = ([NSStringFromClass([view.superview class]) isEqualToString:@"WBCandidateCell"]);
         if (!insideCandidate && WTLGIsWeChatGreen(lbl.textColor)) {
             lbl.textColor = appleBlue;
@@ -475,7 +592,6 @@ static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
     } else if ([view isKindOfClass:[UIButton class]]) {
         UIButton *btn = (UIButton *)view;
         NSString *cls = NSStringFromClass([btn class]);
-        // 识别左上角微信输入法 Logo 按钮（34x34 WBButton，位于 WBMainInputView 顶层）
         if ([cls isEqualToString:@"WBButton"] &&
             fabs(btn.frame.size.width - 34.0) < 6.0 &&
             fabs(btn.frame.size.height - 34.0) < 6.0 &&

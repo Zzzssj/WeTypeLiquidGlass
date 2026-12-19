@@ -7,26 +7,31 @@ FOUNDATION_EXPORT const NSInteger kWTLGBackdropViewTag;
 FOUNDATION_EXPORT const NSInteger kWTLGKeyCapViewTag;
 FOUNDATION_EXPORT const NSInteger kWTLGReturnIconTag;
 
+/// 统一可靠判断当前键盘是否处于深色模式（兼容 Spotlight 与任意 App 深色输入框）
+BOOL WTLGIsDarkAppearance(UIView * _Nullable view);
+
+/// 记录当前活跃的 UIInputViewController（供深色模式判定使用）
+void WTLGSetActiveInputViewController(UIInputViewController * _Nullable vc);
+
 @interface WTLGStyler : NSObject
 
 + (instancetype)sharedStyler;
 
-/// 防抖调度：在同一 RunLoop 内合并多次布局刷新
 - (void)scheduleStylePassForRootView:(UIView *)rootView;
 
-/// 判断某个 WBKeyView 是否位于当前九宫格拼音或数字面板内
+/// 判断某个 WBKeyView 是否位于当前九宫格拼音或数字面板内（基于原生 item.config.name 精准分类）
 - (BOOL)isKeyViewInTargetPanel:(UIView *)keyView outRole:(WTLGKeyRole * _Nullable)outRole;
 
-/// 获取某个按键的角色（供原生 backgroundColorForCurrentState 等 Hook 调用）
+/// 获取某个按键的角色（基于原生键名，不再因点击/布局时序闪烁变灰）
 - (WTLGKeyRole)roleForKeyView:(UIView *)keyView;
 
 /// 对键盘根视图执行：原生玻璃底板透出 + 5 列均分 + 键帽字号微调 + 回车图标 + 绿转蓝
 - (void)applyStyleToRootView:(UIView *)rootView;
 
-/// 更新单个回车键的图标显示（前往 / 发送 / 已完成 / 换行 / 搜索 / 确定）
-- (void)updateReturnIconForKeyView:(UIView *)returnKeyView titleOverride:(NSString * _Nullable)title;
+/// 更新单个回车键的图标显示（支持传入当前是否激活为蓝色状态）
+- (void)updateReturnIconForKeyView:(UIView *)returnKeyView isActiveBlue:(BOOL)isActiveBlue;
 
-/// 将微信输入法 Logo 按钮从微信绿转为苹果蓝
+/// 像素级将微信 Logo 中的绿色笔画转为苹果蓝（完整保留白色圆底）
 - (void)applyAppleBlueToLogoButton:(UIButton * _Nullable)logoButton;
 
 /// 将候选词 Cell 中的微信绿文字/底色改为苹果官方黑（浅色）/ 白（深色）

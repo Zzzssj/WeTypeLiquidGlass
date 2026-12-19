@@ -10,7 +10,7 @@
 
 __weak static UIView *gWTLGActiveKeyboardRootView = nil;
 
-#pragma mark - Original IMP Storage (WeType 4.0.2 build 755 Native Hooks)
+#pragma mark - Original IMP Storage
 
 static UIColor *(*gOrigKeyBgColor)(id, SEL) = NULL;
 static UIColor *(*gOrigKeyShadowColor)(id, SEL) = NULL;
@@ -20,7 +20,6 @@ static UIImage *(*gOrigKeyForegroundImg)(id, SEL) = NULL;
 static void (*gOrigKeyLayoutSubviews)(id, SEL) = NULL;
 
 static CGFloat (*gOrigItemCornerRadius)(id, SEL) = NULL;
-
 static void (*gOrigReturnUpdateStyle)(id, SEL) = NULL;
 
 static void (*gOrigCandidateApplyText)(id, SEL) = NULL;
@@ -82,15 +81,40 @@ static BOOL WTLGKeyIsHighlighted(id key) {
     return NO;
 }
 
+static BOOL WTLGColorIsAccentActive(UIColor *color) {
+    if (!color) return NO;
+    if (WTLGIsWeChatGreen(color)) return YES;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if ([color getRed:&r green:&g blue:&b alpha:&a]) {
+        // 原生蓝色激活态
+        if (a > 0.3 && b > 0.60 && b > r + 0.22) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 #pragma mark - Native WBKeyView / WBKeyViewItem Hooks
 
 static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
-    WTLGKeyRole role = WTLGKeyRoleIgnore;
-    BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
     WTLGConfig *cfg = [WTLGConfig sharedConfig];
+    BOOL isDark = WTLGIsDarkAppearance(self);
+    UIColor *orig = gOrigKeyBgColor ? gOrigKeyBgColor(self, _cmd) : nil;
 
+    WTLGKeyRole role = WTLGKeyRoleIgnore;
     if (cfg.enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
         BOOL pressed = WTLGKeyIsHighlighted(self);
+
+        // 回车键：根据微信输入法原版是否激活（绿/蓝 = 有内容，灰 = 无内容）智能决定浅灰还是苹果蓝
+        if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"]) {
+            BOOL activeBlue = WTLGColorIsAccentActive(orig);
+            [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:activeBlue];
+            if (activeBlue) {
+                return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
+            }
+            return [cfg secondaryKeyFillColorForDark:isDark highlighted:pressed];
+        }
+
         switch (role) {
             case WTLGKeyRoleAccent:
                 return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
@@ -102,7 +126,6 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
         }
     }
 
-    UIColor *orig = gOrigKeyBgColor ? gOrigKeyBgColor(self, _cmd) : nil;
     if (cfg.enabled && WTLGIsWeChatGreen(orig)) {
         return [cfg appleBlueColorForDark:isDark];
     }
@@ -112,7 +135,7 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
 static UIColor *WTLG_KeyShadowColor(UIView *self, SEL _cmd) {
     WTLGKeyRole role = WTLGKeyRoleIgnore;
     if ([WTLGConfig sharedConfig].enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
-        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        BOOL isDark = WTLGIsDarkAppearance(self);
         return [[WTLGConfig sharedConfig] keyShadowColorForDark:isDark];
     }
     return gOrigKeyShadowColor ? gOrigKeyShadowColor(self, _cmd) : nil;
@@ -121,11 +144,8 @@ static UIColor *WTLG_KeyShadowColor(UIView *self, SEL _cmd) {
 static UIImage *WTLG_KeyForegroundImage(UIView *self, SEL _cmd) {
     WTLGKeyRole role = WTLGKeyRoleIgnore;
     if ([WTLGConfig sharedConfig].enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
-        // 半透明液态玻璃按键不需要不透明前景贴图，避免发灰/色差
-        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-        if (isDark || role == WTLGKeyRoleSecondary) {
-            return nil;
-        }
+        // 所有九宫格/数字键盘按键均去除微信原版偏暖前景贴图，彻底消除白色偏黄和色差
+        return nil;
     }
     return gOrigKeyForegroundImg ? gOrigKeyForegroundImg(self, _cmd) : nil;
 }
@@ -133,7 +153,7 @@ static UIImage *WTLG_KeyForegroundImage(UIView *self, SEL _cmd) {
 static UIColor *WTLG_KeyTintColor(UIView *self, SEL _cmd) {
     UIColor *orig = gOrigKeyTintColor ? gOrigKeyTintColor(self, _cmd) : nil;
     if ([WTLGConfig sharedConfig].enabled && WTLGIsWeChatGreen(orig)) {
-        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        BOOL isDark = WTLGIsDarkAppearance(self);
         return [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
     }
     return orig;
@@ -142,7 +162,7 @@ static UIColor *WTLG_KeyTintColor(UIView *self, SEL _cmd) {
 static UIColor *WTLG_KeySubTintColor(UIView *self, SEL _cmd) {
     UIColor *orig = gOrigKeySubTintColor ? gOrigKeySubTintColor(self, _cmd) : nil;
     if ([WTLGConfig sharedConfig].enabled && WTLGIsWeChatGreen(orig)) {
-        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        BOOL isDark = WTLGIsDarkAppearance(self);
         return [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
     }
     return orig;
@@ -159,24 +179,30 @@ static void WTLG_KeyLayoutSubviews(UIView *self, SEL _cmd) {
     if (gOrigKeyLayoutSubviews) {
         gOrigKeyLayoutSubviews(self, _cmd);
     }
-    if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"]) {
-        [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self titleOverride:nil];
+    if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"] && gOrigKeyBgColor) {
+        UIColor *orig = gOrigKeyBgColor(self, NSSelectorFromString(@"backgroundColorForCurrentState"));
+        [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:WTLGColorIsAccentActive(orig)];
     }
     if (gWTLGActiveKeyboardRootView) {
         [[WTLGStyler sharedStyler] scheduleStylePassForRootView:gWTLGActiveKeyboardRootView];
     }
 }
 
-#pragma mark - Native WBReturnKeyView Hooks (Return PNG Icons)
+#pragma mark - Native WBReturnKeyView Hook
 
 static void WTLG_ReturnUpdateStyle(UIView *self, SEL _cmd) {
     if (gOrigReturnUpdateStyle) {
         gOrigReturnUpdateStyle(self, _cmd);
     }
-    [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self titleOverride:nil];
+    BOOL activeBlue = NO;
+    if (gOrigKeyBgColor) {
+        UIColor *orig = gOrigKeyBgColor(self, NSSelectorFromString(@"backgroundColorForCurrentState"));
+        activeBlue = WTLGColorIsAccentActive(orig);
+    }
+    [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:activeBlue];
 }
 
-#pragma mark - Native WBCandidateCell Hooks (Green -> Apple Black/White)
+#pragma mark - Native WBCandidateCell Hooks
 
 static void WTLG_CandidateApplyText(UIView *self, SEL _cmd) {
     if (gOrigCandidateApplyText) {
@@ -192,7 +218,7 @@ static void WTLG_CandidateUpdateBg(UIView *self, SEL _cmd) {
     [[WTLGStyler sharedStyler] applyOfficialCandidateStyleToCell:self];
 }
 
-#pragma mark - Native Logo & Toolbar Hooks (Green -> Apple Blue)
+#pragma mark - Native Logo & Toolbar Hooks
 
 static UIButton *WTLG_FactoryLogoButton(id self, SEL _cmd) {
     UIButton *btn = gOrigFactoryLogoButton ? gOrigFactoryLogoButton(self, _cmd) : nil;
@@ -229,6 +255,7 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
 
 - (void)wtlg_viewDidLoad {
     [self wtlg_viewDidLoad];
+    WTLGSetActiveInputViewController(self);
     if (self.view) {
         gWTLGActiveKeyboardRootView = self.view;
         [[WTLGInspector sharedInspector] attachToRootView:self.view];
@@ -238,6 +265,7 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
 
 - (void)wtlg_viewWillAppear:(BOOL)animated {
     [self wtlg_viewWillAppear:animated];
+    WTLGSetActiveInputViewController(self);
     if (self.view) {
         gWTLGActiveKeyboardRootView = self.view;
         [[WTLGInspector sharedInspector] attachToRootView:self.view];
@@ -247,6 +275,7 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
 
 - (void)wtlg_viewDidLayoutSubviews {
     [self wtlg_viewDidLayoutSubviews];
+    WTLGSetActiveInputViewController(self);
     if (self.view) {
         gWTLGActiveKeyboardRootView = self.view;
         [[WTLGStyler sharedStyler] scheduleStylePassForRootView:self.view];
@@ -255,6 +284,7 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
 
 - (void)wtlg_traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [self wtlg_traitCollectionDidChange:previousTraitCollection];
+    WTLGSetActiveInputViewController(self);
     if (self.view) {
         [[WTLGStyler sharedStyler] scheduleStylePassForRootView:self.view];
     }
@@ -267,11 +297,11 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
 static void WTLGInstallWeTypeNativeHooks(void) {
     Class keyCls = NSClassFromString(@"WBKeyView");
     if (keyCls) {
-        gOrigKeyBgColor       = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"backgroundColorForCurrentState"), (IMP)WTLG_KeyBackgroundColor);
-        gOrigKeyShadowColor   = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"shadowColorForCurrentState"), (IMP)WTLG_KeyShadowColor);
-        gOrigKeyTintColor     = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"tintColorForCurrentState"), (IMP)WTLG_KeyTintColor);
-        gOrigKeySubTintColor  = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"subTintColorForCurrentState"), (IMP)WTLG_KeySubTintColor);
-        gOrigKeyForegroundImg = (UIImage *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"foregroundImageForCurrentState"), (IMP)WTLG_KeyForegroundImage);
+        gOrigKeyBgColor        = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"backgroundColorForCurrentState"), (IMP)WTLG_KeyBackgroundColor);
+        gOrigKeyShadowColor    = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"shadowColorForCurrentState"), (IMP)WTLG_KeyShadowColor);
+        gOrigKeyTintColor      = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"tintColorForCurrentState"), (IMP)WTLG_KeyTintColor);
+        gOrigKeySubTintColor   = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"subTintColorForCurrentState"), (IMP)WTLG_KeySubTintColor);
+        gOrigKeyForegroundImg  = (UIImage *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"foregroundImageForCurrentState"), (IMP)WTLG_KeyForegroundImage);
         gOrigKeyLayoutSubviews = (void (*)(id, SEL))WTLGReplaceMethod(keyCls, @selector(layoutSubviews), (IMP)WTLG_KeyLayoutSubviews);
     }
 
@@ -305,10 +335,6 @@ static void WTLGInstallWeTypeNativeHooks(void) {
     if (toolbarCls) {
         gOrigToolbarAppearance = (void (*)(id, SEL))WTLGReplaceMethod(toolbarCls, NSSelectorFromString(@"updateButtonsAppearance"), (IMP)WTLG_ToolbarAppearance);
     }
-
-    os_log(OS_LOG_DEFAULT, "[WeTypeLiquidGlass] Native hooks installed: key=%d shadow=%d radius=%d return=%d cand=%d logo=%d",
-           gOrigKeyBgColor != NULL, gOrigKeyShadowColor != NULL, gOrigItemCornerRadius != NULL,
-           gOrigReturnUpdateStyle != NULL, gOrigCandidateApplyText != NULL, gOrigFactoryLogoButton != NULL);
 }
 
 __attribute__((constructor))
@@ -320,11 +346,7 @@ static void WTLGInitialize(void) {
         BOOL isAppExtension = [bundlePath hasSuffix:@".appex"] ||
                               [bundleID rangeOfString:@"keyboard" options:NSCaseInsensitiveSearch].location != NSNotFound;
 
-        // 主 App 与 Keyboard Extension 均安装 App Group 自签防闪退修复
         WTLGInstallAppGroupFix();
-
-        os_log(OS_LOG_DEFAULT, "[WeTypeLiquidGlass] Loaded in %{public}@ (isExtension=%d)",
-               bundleID, isAppExtension);
 
         if (!isAppExtension) {
             return;
