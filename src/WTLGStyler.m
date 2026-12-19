@@ -356,9 +356,17 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     UIView *oldBackdrop = [rootView viewWithTag:kWTLGBackdropViewTag];
     if (oldBackdrop) [oldBackdrop removeFromSuperview];
 
+    BOOL isDark = WTLGIsDarkAppearance(rootView);
     UIView *cur = panel;
     while (cur) {
-        cur.backgroundColor = [UIColor clearColor];
+        if (!isDark && [NSStringFromClass([cur class]) isEqualToString:@"WBMainInputView"]) {
+            // 浅色模式给底板叠加极淡的 8% 冷蓝灰微调（中和系统底板暖灰，利用光学对比效应让白键更冷更白）
+            cur.backgroundColor = [UIColor colorWithRed:0.82 green:0.87 blue:0.97 alpha:0.08];
+            cur.layer.cornerRadius = 26.0;
+            cur.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        } else {
+            cur.backgroundColor = [UIColor clearColor];
+        }
         if (cur == rootView) break;
         cur = cur.superview;
     }
