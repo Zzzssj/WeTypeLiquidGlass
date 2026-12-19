@@ -30,7 +30,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 
         _horizontalOuterMargin = 5.0;
         _horizontalKeyGap = 6.0;
-        _keyCornerRadius = 8.5;
+        // 对齐苹果 iOS 27 Liquid Glass 官方更圆润的连续圆角
+        _keyCornerRadius = 12.0;
         _keycapFontSizeDelta = -1.8;
     }
     return self;
@@ -48,31 +49,31 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithWhite:1.0 alpha:0.46];
+            return [UIColor colorWithWhite:1.0 alpha:0.32];
         }
-        // iOS 27 深色 Liquid Glass 官方主按键通透白阶
-        return [UIColor colorWithWhite:1.0 alpha:0.30];
+        // 对齐苹果 iOS 27 深色官方键盘：字母键与功能区完全统一为 0.16 玻璃灰
+        return [UIColor colorWithWhite:1.0 alpha:0.16];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.55 green:0.58 blue:0.63 alpha:0.20];
+        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.95];
     }
-    // iOS 27 浅色 Liquid Glass 官方高透亮白主按键（通透不发闷）
-    return [UIColor colorWithWhite:1.0 alpha:0.97];
+    // 对齐苹果 iOS 27 浅色官方键盘：高透纯净纯白
+    return [UIColor colorWithWhite:1.0 alpha:0.98];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithWhite:1.0 alpha:0.30];
+            return [UIColor colorWithWhite:1.0 alpha:0.32];
         }
-        // iOS 27 深色 Liquid Glass 官方功能键通透白阶
+        // 与字母键完全统一的深色玻璃色
         return [UIColor colorWithWhite:1.0 alpha:0.16];
     }
     if (highlighted) {
-        return [UIColor colorWithWhite:1.0 alpha:0.96];
+        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.95];
     }
-    // iOS 27 浅色 Liquid Glass 轻透浅银灰功能键（告别沉重暗灰，与高透白键协调一致）
-    return [UIColor colorWithRed:0.60 green:0.63 blue:0.68 alpha:0.13];
+    // 对齐苹果 iOS 27 浅色官方键盘：功能区（符号/123/删除/换行/左符号栏）同样为纯净纯白
+    return [UIColor colorWithWhite:1.0 alpha:0.98];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {

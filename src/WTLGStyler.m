@@ -306,8 +306,18 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         UIView *keyView = item.view;
         if (!keyView) continue;
 
+        // 清理可能残留的旧版伪造 keyCap
         UIView *oldCap = [keyView viewWithTag:kWTLGKeyCapViewTag];
         if (oldCap) [oldCap removeFromSuperview];
+
+        // 强制应用苹果 iOS 27 连续圆角曲线（避免普通圆角在 12pt 下不够圆润）
+        keyView.layer.cornerCurve = kCACornerCurveContinuous;
+        for (CALayer *sublayer in keyView.layer.sublayers) {
+            if (sublayer.cornerRadius > 1.0) {
+                sublayer.cornerRadius = [WTLGConfig sharedConfig].keyCornerRadius;
+                sublayer.cornerCurve = kCACornerCurveContinuous;
+            }
+        }
 
         [self applyEqualFiveColumnFrameToKeyView:keyView panelWidth:panelW isDark:isDark];
 
