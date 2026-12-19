@@ -7,12 +7,52 @@
 const NSInteger kWTLGBackdropViewTag = 0x57544C01;
 const NSInteger kWTLGKeyCapViewTag   = 0x57544C02;
 const NSInteger kWTLGReturnIconTag   = 0x57544C04;
+const NSInteger kWTLGKeyGlassTag     = 0x57544C05;
 
 static const void *kWTLGPendingScheduleAssocKey = &kWTLGPendingScheduleAssocKey;
 static const void *kWTLGOrigFontSizeAssocKey    = &kWTLGOrigFontSizeAssocKey;
 static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
 static const void *kWTLGReturnActiveAssocKey    = &kWTLGReturnActiveAssocKey;
 static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
+static const void *kWTLGGlassDarkStateAssocKey  = &kWTLGGlassDarkStateAssocKey;
+
+BOOL WTLGHasNativeGlassEffect(void) {
+    static BOOL supported = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        supported = (NSClassFromString(@"UIGlassEffect") != nil);
+    });
+    return supported;
+}
+
+static UIVisualEffect * _Nullable WTLGCreateNativeKeyGlassEffect(BOOL isDark) {
+    Class glassCls = NSClassFromString(@"UIGlassEffect");
+    if (!glassCls) return nil;
+    @try {
+        id effect = nil;
+        SEL styleSel = NSSelectorFromString(@"effectWithStyle:");
+        if ([glassCls respondsToSelector:styleSel]) {
+            // 0 = UIGlassEffectStyleRegular（真·液态玻璃光学折射与边缘高光）
+            effect = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, styleSel, 0);
+        } else {
+            effect = [[glassCls alloc] init];
+        }
+        if ([effect isKindOfClass:[UIVisualEffect class]]) {
+            SEL setTintSel = NSSelectorFromString(@"setTintColor:");
+            if ([effect respondsToSelector:setTintSel]) {
+                // 浅色：极纯净冷雪白光学 tint（微信里高亮纯白不偏黄，App Store 里 GPU 实时折射透出彩光）
+                // 深色：轻透玻璃白阶 tint（自然融入深色液态玻璃底板）
+                UIColor *tint = isDark
+                    ? [UIColor colorWithWhite:1.0 alpha:0.10]
+                    : [UIColor colorWithRed:0.992 green:0.996 blue:1.0 alpha:0.72];
+                ((void (*)(id, SEL, UIColor *))objc_msgSend)(effect, setTintSel, tint);
+            }
+            return (UIVisualEffect *)effect;
+        }
+    } @catch (__unused NSException *ex) {
+    }
+    return nil;
+}
 
 __weak static UIInputViewController *gWTLGActiveInputVC = nil;
 
@@ -358,6 +398,62 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     }
 }
 
+#pragma mark - Native iOS 27 UIGlassEffect Keycap (Scheme A)
+
+- (void)syncNativeGlassForKeyView:(UIView *)keyView isAccentBlue:(BOOL)isAccentBlue isHighlighted:(BOOL)isHighlighted {
+    if (!keyView || !WTLGHasNativeGlassEffect() || CGRectIsEmpty(keyView.bounds)) return;
+
+    UIVisualEffectView *glassView = (UIVisualEffectView *)[keyView viewWithTag:kWTLGKeyGlassTag];
+    if (isAccentBlue) {
+        if (glassView) glassView.hidden = YES;
+        return;
+    }
+
+    BOOL isDark = WTLGIsDarkAppearance(keyView);
+    if (![glassView isKindOfClass:[UIVisualEffectView class]]) {
+        UIVisualEffect *effect = WTLGCreateNativeKeyGlassEffect(isDark);
+        if (!effect) return;
+        glassView = [[UIVisualEffectView alloc] initWithEffect:effect];
+        glassView.tag = kWTLGKeyGlassTag;
+        glassView.userInteractionEnabled = NO;
+        glassView.clipsToBounds = YES;
+        glassView.layer.cornerCurve = kCACornerCurveContinuous;
+        glassView.layer.cornerRadius = [WTLGConfig sharedConfig].keyCornerRadius;
+        glassView.frame = keyView.bounds;
+        objc_setAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey, @(isDark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [keyView insertSubview:glassView atIndex:0];
+    } else {
+        glassView.hidden = NO;
+        NSNumber *prevDark = objc_getAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey);
+        if (!prevDark || prevDark.boolValue != isDark) {
+            UIVisualEffect *effect = WTLGCreateNativeKeyGlassEffect(isDark);
+            if (effect) {
+                glassView.effect = effect;
+                objc_setAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey, @(isDark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+        if (!CGRectEqualToRect(glassView.frame, keyView.bounds)) {
+            glassView.frame = keyView.bounds;
+        }
+        CGFloat r = [WTLGConfig sharedConfig].keyCornerRadius;
+        if (fabs(glassView.layer.cornerRadius - r) > 0.1) {
+            glassView.layer.cornerRadius = r;
+        }
+        if (keyView.subviews.firstObject != glassView) {
+            [keyView sendSubviewToBack:glassView];
+        }
+    }
+
+    // 按下态叠加一层柔和按压反馈，松开即恢复纯净液态玻璃
+    if (isHighlighted) {
+        glassView.contentView.backgroundColor = isDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.20]
+            : [UIColor colorWithRed:0.78 green:0.81 blue:0.86 alpha:0.35];
+    } else {
+        glassView.contentView.backgroundColor = [UIColor clearColor];
+    }
+}
+
 #pragma mark - 5-Column Equal Width Layout (X-axis only)
 
 - (NSInteger)columnIndexForNormalizedX:(CGFloat)normX {
@@ -398,11 +494,16 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         keyView.frame = f;
     }
 
+    UIView *glassView = [keyView viewWithTag:kWTLGKeyGlassTag];
+    if (glassView && !CGRectEqualToRect(glassView.frame, keyView.bounds)) {
+        glassView.frame = keyView.bounds;
+    }
+
     CGFloat w = keyView.bounds.size.width;
     CGFloat h = keyView.bounds.size.height;
 
     for (UIView *sub in keyView.subviews) {
-        if (sub.tag == kWTLGReturnIconTag) continue;
+        if (sub.tag == kWTLGReturnIconTag || sub.tag == kWTLGKeyGlassTag) continue;
         NSString *cls = NSStringFromClass([sub class]);
 
         if ([sub isKindOfClass:[UILabel class]]) {

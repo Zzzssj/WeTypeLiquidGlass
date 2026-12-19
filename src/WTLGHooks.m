@@ -105,19 +105,30 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
     if (cfg.enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
         BOOL pressed = WTLGKeyIsHighlighted(self);
 
-        // 回车键：根据微信输入法原版是否激活（绿/蓝 = 有内容，灰 = 无内容）智能决定浅灰还是苹果蓝
+        // 回车键：根据微信输入法原版是否激活（绿/蓝 = 有内容，灰 = 无内容）智能决定玻璃键还是苹果蓝
         if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"]) {
             BOOL activeBlue = WTLGColorIsAccentActive(orig);
             [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:activeBlue];
+            [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self isAccentBlue:activeBlue isHighlighted:pressed];
             if (activeBlue) {
                 return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
+            }
+            if (WTLGHasNativeGlassEffect()) {
+                return [UIColor clearColor];
             }
             return [cfg secondaryKeyFillColorForDark:isDark highlighted:pressed];
         }
 
         // 原版为微信绿底的强调键（例如符号页左下角 ← 返回键）统一转为苹果蓝底，保证白色箭头清晰可见
         if (WTLGIsWeChatGreen(orig)) {
+            [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self isAccentBlue:YES isHighlighted:pressed];
             return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
+        }
+
+        // iOS 26/27 原生 UIGlassEffect 液态玻璃材质：底色返回 clearColor，由原生玻璃视图承担折射与亮白渲染
+        if (WTLGHasNativeGlassEffect()) {
+            [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self isAccentBlue:NO isHighlighted:pressed];
+            return [UIColor clearColor];
         }
 
         switch (role) {
@@ -184,9 +195,21 @@ static void WTLG_KeyLayoutSubviews(UIView *self, SEL _cmd) {
     if (gOrigKeyLayoutSubviews) {
         gOrigKeyLayoutSubviews(self, _cmd);
     }
-    if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"] && gOrigKeyBgColor) {
-        UIColor *orig = gOrigKeyBgColor(self, NSSelectorFromString(@"backgroundColorForCurrentState"));
-        [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:WTLGColorIsAccentActive(orig)];
+    WTLGKeyRole role = WTLGKeyRoleIgnore;
+    if ([WTLGConfig sharedConfig].enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
+        BOOL activeBlue = NO;
+        if (gOrigKeyBgColor) {
+            UIColor *orig = gOrigKeyBgColor(self, NSSelectorFromString(@"backgroundColorForCurrentState"));
+            if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"]) {
+                activeBlue = WTLGColorIsAccentActive(orig);
+                [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self isActiveBlue:activeBlue];
+            } else if (WTLGIsWeChatGreen(orig)) {
+                activeBlue = YES;
+            }
+        }
+        [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self
+                                                isAccentBlue:activeBlue
+                                               isHighlighted:WTLGKeyIsHighlighted(self)];
     }
     if (gWTLGActiveKeyboardRootView) {
         [[WTLGStyler sharedStyler] scheduleStylePassForRootView:gWTLGActiveKeyboardRootView];

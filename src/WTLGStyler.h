@@ -6,6 +6,10 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT const NSInteger kWTLGBackdropViewTag;
 FOUNDATION_EXPORT const NSInteger kWTLGKeyCapViewTag;
 FOUNDATION_EXPORT const NSInteger kWTLGReturnIconTag;
+FOUNDATION_EXPORT const NSInteger kWTLGKeyGlassTag;
+
+/// 查询当前系统是否支持 iOS 26/27 原生 UIGlassEffect
+BOOL WTLGHasNativeGlassEffect(void);
 
 /// 统一可靠判断当前键盘是否处于深色模式（兼容 Spotlight 与任意 App 深色输入框）
 BOOL WTLGIsDarkAppearance(UIView * _Nullable view);
@@ -27,6 +31,9 @@ void WTLGSetActiveInputViewController(UIInputViewController * _Nullable vc);
 
 /// 对键盘根视图执行：原生玻璃底板透出 + 5 列均分 + 键帽字号微调 + 回车图标 + 绿转蓝
 - (void)applyStyleToRootView:(UIView *)rootView;
+
+/// 为单个按键安装或同步 iOS 27 原生 UIGlassEffect 液态玻璃底层（蓝色强调键自动隐藏以保持纯蓝高对比度）
+- (void)syncNativeGlassForKeyView:(UIView *)keyView isAccentBlue:(BOOL)isAccentBlue isHighlighted:(BOOL)isHighlighted;
 
 /// 更新单个回车键的图标显示（支持传入当前是否激活为蓝色状态）
 - (void)updateReturnIconForKeyView:(UIView *)returnKeyView isActiveBlue:(BOOL)isActiveBlue;
