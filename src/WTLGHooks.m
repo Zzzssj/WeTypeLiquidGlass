@@ -115,6 +115,11 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
             return [cfg secondaryKeyFillColorForDark:isDark highlighted:pressed];
         }
 
+        // 原版为微信绿底的强调键（例如符号页左下角 ← 返回键）统一转为苹果蓝底，保证白色箭头清晰可见
+        if (WTLGIsWeChatGreen(orig)) {
+            return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
+        }
+
         switch (role) {
             case WTLGKeyRoleAccent:
                 return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
