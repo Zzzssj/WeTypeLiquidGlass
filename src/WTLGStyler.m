@@ -81,44 +81,50 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 
     CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), cgImg);
 
-    // 目标苹果蓝 RGB
-    double targetR = isDark ? 10.0  : 0.0;
-    double targetG = isDark ? 132.0 : 122.0;
-    double targetB = 255.0;
+    // 基于 WeType 4.0.4 WBColor.json 实测品牌绿 #23C891 (35, 200, 145)
+    // 通过反解每个像素的连续抗锯齿覆盖率 m ∈ [0, 1]，使用 Porter-Duff 亚像素合成，彻底消除蓝色边缘锯齿！
+    double fgR = isDark ? 10.0  : 0.0;
+    double fgG = isDark ? 132.0 : 122.0;
+    double fgB = 255.0;
 
     for (size_t i = 0; i < width * height; i++) {
         unsigned char *p = pixels + i * 4;
         unsigned char a = p[3];
-        if (a < 10) continue;
+        if (a < 2) continue;
 
-        // 反预乘得到真实 RGB
-        double af = a / 255.0;
-        double r = MIN(255.0, p[0] / af);
-        double g = MIN(255.0, p[1] / af);
-        double b = MIN(255.0, p[2] / af);
+        double circleA = a / 255.0;
+        double r = MIN(255.0, p[0] / circleA);
+        double g = MIN(255.0, p[1] / circleA);
+        double b = MIN(255.0, p[2] / circleA);
 
-        // 仅命中绿色笔画像素（将绿色 P 精准替换为苹果蓝）
-        double greenExcess = g - MAX(r, b);
-        if (greenExcess > 16.0 && g > 70.0) {
-            double t = MIN(1.0, (greenExcess - 16.0) / 40.0);
-            double nr = r * (1.0 - t) + targetR * t;
-            double ng = g * (1.0 - t) + targetG * t;
-            double nb = b * (1.0 - t) + targetB * t;
-
-            p[0] = (unsigned char)MIN(255.0, round(nr * af));
-            p[1] = (unsigned char)MIN(255.0, round(ng * af));
-            p[2] = (unsigned char)MIN(255.0, round(nb * af));
-        } else if (isDark) {
-            // 深色模式下，把 Logo 的白色圆底精准替换为与右侧 WBToolBarButton 完全一致的 rgba(1.0, 1.0, 1.0, 0.20)
-            double spread = MAX(r, MAX(g, b)) - MIN(r, MIN(g, b));
-            if (r > 175.0 && g > 175.0 && b > 175.0 && spread < 26.0) {
-                double newAlpha = af * 0.20;
-                p[0] = (unsigned char)round(255.0 * newAlpha);
-                p[1] = (unsigned char)round(255.0 * newAlpha);
-                p[2] = (unsigned char)round(255.0 * newAlpha);
-                p[3] = (unsigned char)round(newAlpha * 255.0);
-            }
+        // 反解绿色 P 笔画的连续覆盖率 m（白底 r=255 -> m=0；纯品牌绿 r=35 -> m=1）
+        double m = 0.0;
+        if (g >= r) {
+            m = (255.0 - r) / (255.0 - 35.0);
+            if (m < 0.0) m = 0.0;
+            if (m > 1.0) m = 1.0;
         }
+
+        // 深色模式背景为与右侧按钮完全一致的 rgba(255,255,255,0.20)，浅色模式保留纯白圆底
+        double bgA = isDark ? (0.20 * circleA) : circleA;
+        double bgR = 255.0, bgG = 255.0, bgB = 255.0;
+
+        double fgA = m * circleA;
+        double outA = fgA + bgA * (1.0 - fgA);
+        if (outA < 0.001) {
+            p[0] = p[1] = p[2] = p[3] = 0;
+            continue;
+        }
+
+        double outR = (fgR * fgA + bgR * bgA * (1.0 - fgA)) / outA;
+        double outG = (fgG * fgA + bgG * bgA * (1.0 - fgA)) / outA;
+        double outB = (fgB * fgA + bgB * bgA * (1.0 - fgA)) / outA;
+
+        // 写回预乘 RGBA
+        p[0] = (unsigned char)MIN(255.0, round(outR * outA));
+        p[1] = (unsigned char)MIN(255.0, round(outG * outA));
+        p[2] = (unsigned char)MIN(255.0, round(outB * outA));
+        p[3] = (unsigned char)MIN(255.0, round(outA * 255.0));
     }
 
     CGImageRef outCG = CGBitmapContextCreateImage(ctx);
@@ -221,8 +227,13 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 
     // 优先使用 WeType 原生键名（首帧即可 100% 精准命中，杜绝初始化变白、点击变灰）
     NSString *nativeName = WTLGNativeKeyName(keyView);
+    CGFloat panelW = keyView.superview ? keyView.superview.bounds.size.width : 0;
     if (nativeName.length > 0) {
         if ([nativeName isEqualToString:@"SPACE"] || [nativeName containsString:@"SPACE"]) {
+            // 九宫格底部宽空格为主键；数字键盘右侧窄空格（t9_number.ini STYLE_GRAY）为功能键
+            if (panelW > 100.0 && keyView.frame.size.width > 10.0 && CGRectGetMidX(keyView.frame) > panelW * 0.80) {
+                return WTLGKeyRoleSecondary;
+            }
             return WTLGKeyRolePrimary;
         }
         static NSSet<NSString *> *secondaryNames = nil;
@@ -258,7 +269,6 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         return WTLGKeyRoleSecondary;
     }
 
-    CGFloat panelW = keyView.superview ? keyView.superview.bounds.size.width : 0;
     if (panelW > 100.0 && keyView.frame.size.width > 10.0) {
         if (keyView.frame.size.width > panelW * 0.30) {
             return WTLGKeyRolePrimary;
