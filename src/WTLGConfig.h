@@ -33,8 +33,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color);
 /// 苹果官方 iOS 27 圆角半径
 @property (nonatomic, assign) CGFloat keyCornerRadius;
 
-/// 键帽字号微调（负值表示缩小，单位 pt）
-@property (nonatomic, assign) CGFloat keycapFontSizeDelta;
+/// 九宫格主字母与功能键统一目标字号（pt）
+@property (nonatomic, assign) CGFloat unifiedKeycapFontSize;
 
 // 苹果官方 iOS 27 配色
 - (UIColor *)appleBlueColorForDark:(BOOL)isDark;

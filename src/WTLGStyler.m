@@ -425,11 +425,11 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     }
 }
 
-#pragma mark - Compact Keycap Font Size
+#pragma mark - Unified Keycap Font Size
 
 - (void)applyCompactKeycapFontToKeyView:(UIView *)keyView {
-    CGFloat delta = [WTLGConfig sharedConfig].keycapFontSizeDelta;
-    if (fabs(delta) < 0.1) return;
+    CGFloat unifiedSize = [WTLGConfig sharedConfig].unifiedKeycapFontSize;
+    if (unifiedSize < 10.0) return;
 
     for (UIView *sub in keyView.subviews) {
         if (![sub isKindOfClass:[UILabel class]]) continue;
@@ -441,7 +441,14 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             origSizeNum = @(lbl.font.pointSize);
             objc_setAssociatedObject(lbl, kWTLGOrigFontSizeAssocKey, origSizeNum, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        CGFloat targetSize = MAX(11.0, origSizeNum.doubleValue + delta);
+        // 忽略极小的角标/副标题文字（<=12.5pt）
+        if (origSizeNum.doubleValue <= 12.5) continue;
+
+        // 数字键盘的单个 0-9 大数字保持 20pt，其余九宫格字母与两侧功能键统一为 16.5pt
+        NSString *t = [lbl.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        BOOL isSingleDigit = (t.length == 1 && [t characterAtIndex:0] >= '0' && [t characterAtIndex:0] <= '9');
+        CGFloat targetSize = isSingleDigit ? 20.0 : unifiedSize;
+
         if (fabs(lbl.font.pointSize - targetSize) > 0.2) {
             lbl.font = [lbl.font fontWithSize:targetSize];
         }
