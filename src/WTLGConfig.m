@@ -48,31 +48,31 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithRed:0.55 green:0.55 blue:0.58 alpha:0.78];
+            return [UIColor colorWithWhite:1.0 alpha:0.44];
         }
-        // 深色液态玻璃主键：半透明通透深灰（透出底层壁纸光感，且即使去 alpha 也是深灰不会变白）
-        return [UIColor colorWithRed:0.42 green:0.42 blue:0.45 alpha:0.62];
+        // 对齐苹果 iOS 27 深色 Liquid Glass 官方主按键通透玻璃白阶
+        return [UIColor colorWithWhite:1.0 alpha:0.28];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.84 green:0.86 blue:0.90 alpha:0.85];
+        return [UIColor colorWithRed:0.47 green:0.47 blue:0.50 alpha:0.22];
     }
-    // 浅色液态玻璃主键：高透纯净纯白（alpha=0.90 让 iOS 27 底层玻璃亮度透出，呈现通透水晶质感）
-    return [UIColor colorWithWhite:1.0 alpha:0.90];
+    // 对齐苹果 iOS 27 浅色 Liquid Glass 官方高透纯白主按键
+    return [UIColor colorWithWhite:1.0 alpha:0.95];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithRed:0.42 green:0.42 blue:0.45 alpha:0.72];
+            return [UIColor colorWithWhite:1.0 alpha:0.28];
         }
-        // 深色液态玻璃功能键：更轻透的深灰玻璃
-        return [UIColor colorWithRed:0.24 green:0.24 blue:0.27 alpha:0.55];
+        // 对齐苹果 iOS 27 深色 Liquid Glass 官方功能键通透玻璃白阶
+        return [UIColor colorWithWhite:1.0 alpha:0.14];
     }
     if (highlighted) {
-        return [UIColor colorWithWhite:1.0 alpha:0.92];
+        return [UIColor colorWithWhite:1.0 alpha:0.95];
     }
-    // 浅色液态玻璃功能键：清透低不透明度冷银灰（与原生顶栏玻璃融为一体）
-    return [UIColor colorWithRed:0.72 green:0.75 blue:0.80 alpha:0.32];
+    // 对齐苹果官方 secondarySystemFill 语义色 rgba(120,120,128,0.15)，浅色液态玻璃下呈现最纯正清透的功能键灰阶
+    return [UIColor colorWithRed:0.471 green:0.471 blue:0.502 alpha:0.15];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {

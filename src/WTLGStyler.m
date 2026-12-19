@@ -109,16 +109,13 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             p[1] = (unsigned char)MIN(255.0, round(ng * af));
             p[2] = (unsigned char)MIN(255.0, round(nb * af));
         } else if (isDark) {
-            // 深色模式下，把 Logo 突兀的白色圆底转为与右侧工具栏按钮一致的半透明深灰圆底
+            // 深色模式下，把 Logo 的白色圆底精准替换为与右侧 WBToolBarButton 完全一致的 rgba(1.0, 1.0, 1.0, 0.20)
             double spread = MAX(r, MAX(g, b)) - MIN(r, MIN(g, b));
             if (r > 175.0 && g > 175.0 && b > 175.0 && spread < 26.0) {
-                double newAlpha = af * 0.62;
-                double darkBgR = 72.0;
-                double darkBgG = 72.0;
-                double darkBgB = 76.0;
-                p[0] = (unsigned char)round(darkBgR * newAlpha);
-                p[1] = (unsigned char)round(darkBgG * newAlpha);
-                p[2] = (unsigned char)round(darkBgB * newAlpha);
+                double newAlpha = af * 0.20;
+                p[0] = (unsigned char)round(255.0 * newAlpha);
+                p[1] = (unsigned char)round(255.0 * newAlpha);
+                p[2] = (unsigned char)round(255.0 * newAlpha);
                 p[3] = (unsigned char)round(newAlpha * 255.0);
             }
         }
@@ -603,15 +600,6 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         BOOL insideCandidate = ([NSStringFromClass([view.superview class]) isEqualToString:@"WBCandidateCell"]);
         if (!insideCandidate && WTLGIsWeChatGreen(lbl.textColor)) {
             lbl.textColor = appleBlue;
-        }
-    } else if ([view isKindOfClass:[UIButton class]]) {
-        UIButton *btn = (UIButton *)view;
-        NSString *cls = NSStringFromClass([btn class]);
-        if ([cls isEqualToString:@"WBButton"] &&
-            fabs(btn.frame.size.width - 34.0) < 6.0 &&
-            fabs(btn.frame.size.height - 34.0) < 6.0 &&
-            btn.frame.origin.x < 30.0) {
-            [self applyAppleBlueToLogoButton:btn];
         }
     }
 
