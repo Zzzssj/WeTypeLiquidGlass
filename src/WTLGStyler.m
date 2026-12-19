@@ -175,11 +175,25 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     NSString *panelCls = NSStringFromClass([panel class]);
 
     BOOL isT9 = ([panelCls rangeOfString:@"T9" options:NSCaseInsensitiveSearch].location != NSNotFound);
-    BOOL isTarget = isT9;
+    BOOL isSymbolPanel = NO;
+    UIView *anc = panel;
+    for (int i = 0; i < 4 && anc; i++) {
+        NSString *ancCls = NSStringFromClass([anc class]);
+        if ([ancCls rangeOfString:@"SymbolPanel" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [ancCls isEqualToString:@"WBSymbolTab"]) {
+            isSymbolPanel = YES;
+            break;
+        }
+        anc = anc.superview;
+    }
+
+    BOOL isTarget = (isT9 || isSymbolPanel);
 
     if (!isTarget && [panelCls hasPrefix:@"WB"] && [panelCls rangeOfString:@"Panel" options:NSCaseInsensitiveSearch].location != NSNotFound) {
         NSMutableSet<NSString *> *digits = [NSMutableSet set];
         NSMutableSet<NSString *> *letters = [NSMutableSet set];
+        NSMutableSet<NSString *> *symbols = [NSMutableSet set];
+        NSSet<NSString *> *symbolProbe = [NSSet setWithObjects:@";", @"#", @"%", @"&", @"^", @"*", @"+", @"=", @"~", @"(", @")", nil];
         for (UIView *sub in panel.subviews) {
             if (sub.hidden || sub.alpha < 0.05) continue;
             for (UIView *child in sub.subviews) {
@@ -189,11 +203,13 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                         unichar c = [t characterAtIndex:0];
                         if (c >= '0' && c <= '9') [digits addObject:t];
                         else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) [letters addObject:[t uppercaseString]];
+                        else if ([symbolProbe containsObject:t]) [symbols addObject:t];
                     }
                 }
             }
         }
-        if (digits.count >= 8 && letters.count < 6) {
+        // 数字面板 或 符号面板（均排除 26 键 QWERTY 字母面板）
+        if ((digits.count >= 8 || symbols.count >= 4) && letters.count < 6) {
             isTarget = YES;
         }
     }
