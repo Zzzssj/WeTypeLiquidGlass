@@ -17,12 +17,8 @@ static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
 static const void *kWTLGGlassDarkStateAssocKey  = &kWTLGGlassDarkStateAssocKey;
 
 BOOL WTLGHasNativeGlassEffect(void) {
-    static BOOL supported = NO;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        supported = (NSClassFromString(@"UIGlassEffect") != nil);
-    });
-    return supported;
+    // 仅由系统外层底板承担 UIGlassEffect，单个按键保持官方无边框平面冷白/深灰玻璃质感，不叠加凸面气泡边
+    return NO;
 }
 
 static UIVisualEffect * _Nullable WTLGCreateNativeKeyGlassEffect(BOOL isDark) {
