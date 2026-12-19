@@ -16,8 +16,8 @@ static const void *kWTLGReturnActiveAssocKey    = &kWTLGReturnActiveAssocKey;
 static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
 
 BOOL WTLGHasNativeGlassEffect(void) {
-    // 浅色模式启用 CoreAnimation 原生 plusL 提亮混合背景层，打破“微信发黄 vs App Store 不透”的物理限制
-    return YES;
+    // 独立进程 Keyboard Extension 无法跨进程 plusL 采样宿主像素，直接由原生 WBKeyView 绘制纯净亮雪白
+    return NO;
 }
 
 __weak static UIInputViewController *gWTLGActiveInputVC = nil;
@@ -367,46 +367,10 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 #pragma mark - CoreAnimation Native plusL Light-Mode Keycap Layer (UIKitCore Mechanism)
 
 - (void)syncNativeGlassForKeyView:(UIView *)keyView isAccentBlue:(BOOL)isAccentBlue isHighlighted:(BOOL)isHighlighted {
-    if (!keyView || CGRectIsEmpty(keyView.bounds)) return;
-
-    BOOL isDark = WTLGIsDarkAppearance(keyView);
-    UIView *plusLView = [keyView viewWithTag:kWTLGKeyGlassTag];
-
-    // 深色模式或蓝色强调键不使用 plusL 层（深色模式沿用已验证完美的 0.16 玻璃灰）
-    if (isDark || isAccentBlue) {
-        if (plusLView) plusLView.hidden = YES;
-        return;
-    }
-
-    if (!plusLView) {
-        plusLView = [[UIView alloc] initWithFrame:keyView.bounds];
-        plusLView.tag = kWTLGKeyGlassTag;
-        plusLView.userInteractionEnabled = NO;
-        plusLView.layer.cornerCurve = kCACornerCurveContinuous;
-        plusLView.layer.cornerRadius = [WTLGConfig sharedConfig].keyCornerRadius;
-        [keyView insertSubview:plusLView atIndex:0];
-    } else {
-        plusLView.hidden = NO;
-        if (!CGRectEqualToRect(plusLView.frame, keyView.bounds)) {
-            plusLView.frame = keyView.bounds;
-        }
-        CGFloat r = [WTLGConfig sharedConfig].keyCornerRadius;
-        if (fabs(plusLView.layer.cornerRadius - r) > 0.1) {
-            plusLView.layer.cornerRadius = r;
-        }
-        if (keyView.subviews.firstObject != plusLView) {
-            [keyView sendSubviewToBack:plusLView];
-        }
-    }
-
-    if (isHighlighted) {
-        // 按下态切回普通混合，显示清晰触感灰
-        plusLView.layer.compositingFilter = nil;
-        plusLView.backgroundColor = [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.92];
-    } else {
-        // 浅色常态：使用 UIKitCore 原生 plusL 提亮混合（在微信灰底上顶满 100% 纯雪白，在 App Store 彩底上保留柔和色彩透光）
-        plusLView.layer.compositingFilter = @"plusL";
-        plusLView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.26];
+    if (!keyView) return;
+    UIView *oldLayer = [keyView viewWithTag:kWTLGKeyGlassTag];
+    if (oldLayer) {
+        [oldLayer removeFromSuperview];
     }
 }
 

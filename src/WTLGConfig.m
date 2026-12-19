@@ -58,8 +58,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
     }
-    // 使用 Display P3 纯净冷雪白（alpha=0.91）：消除微信界面偏黄感，同时在 App Store 彩底上保留柔和微透，无凸面气泡边
-    return [UIColor colorWithDisplayP3Red:0.985 green:0.992 blue:1.0 alpha:0.91];
+    // Display P3 亮雪白（alpha=0.96）：微信白底纯净明亮不发黄、不发灰，彩底保留细腻微透
+    return [UIColor colorWithDisplayP3Red:0.992 green:0.996 blue:1.0 alpha:0.96];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -73,8 +73,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.92];
     }
-    // 功能区与字母键完全统一的 Display P3 纯净冷雪白
-    return [UIColor colorWithDisplayP3Red:0.985 green:0.992 blue:1.0 alpha:0.91];
+    // 功能区与字母键完全统一的 Display P3 亮雪白
+    return [UIColor colorWithDisplayP3Red:0.992 green:0.996 blue:1.0 alpha:0.96];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
