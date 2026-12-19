@@ -97,10 +97,9 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         double g = MIN(255.0, p[1] / af);
         double b = MIN(255.0, p[2] / af);
 
-        // 仅命中绿色笔画像素（白底 r≈g≈b≈255 不会被命中！）
+        // 仅命中绿色笔画像素（将绿色 P 精准替换为苹果蓝）
         double greenExcess = g - MAX(r, b);
         if (greenExcess > 16.0 && g > 70.0) {
-            // 平滑过渡保留边缘抗锯齿
             double t = MIN(1.0, (greenExcess - 16.0) / 40.0);
             double nr = r * (1.0 - t) + targetR * t;
             double ng = g * (1.0 - t) + targetG * t;
@@ -109,6 +108,19 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             p[0] = (unsigned char)MIN(255.0, round(nr * af));
             p[1] = (unsigned char)MIN(255.0, round(ng * af));
             p[2] = (unsigned char)MIN(255.0, round(nb * af));
+        } else if (isDark) {
+            // 深色模式下，把 Logo 突兀的白色圆底转为与右侧工具栏按钮一致的半透明深灰圆底
+            double spread = MAX(r, MAX(g, b)) - MIN(r, MIN(g, b));
+            if (r > 175.0 && g > 175.0 && b > 175.0 && spread < 26.0) {
+                double newAlpha = af * 0.62;
+                double darkBgR = 72.0;
+                double darkBgG = 72.0;
+                double darkBgB = 76.0;
+                p[0] = (unsigned char)round(darkBgR * newAlpha);
+                p[1] = (unsigned char)round(darkBgG * newAlpha);
+                p[2] = (unsigned char)round(darkBgB * newAlpha);
+                p[3] = (unsigned char)round(newAlpha * 255.0);
+            }
         }
     }
 
@@ -376,13 +388,16 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             sub.layer.cornerRadius = cfg.keyCornerRadius;
             sub.layer.cornerCurve = kCACornerCurveContinuous;
             sub.layer.masksToBounds = YES;
-            sub.backgroundColor = [cfg secondaryKeyFillColorForDark:isDark highlighted:NO];
+            // 保持透明，只由外层 WBKeyView 绘制单层功能键底色，避免叠色比其他功能键深
+            sub.backgroundColor = [UIColor clearColor];
             for (UIView *arrange in sub.subviews) {
+                arrange.backgroundColor = [UIColor clearColor];
                 CGRect af = arrange.frame;
                 af.origin.x = 0.0;
                 af.size.width = w;
                 arrange.frame = af;
                 for (UIView *cell in arrange.subviews) {
+                    cell.backgroundColor = [UIColor clearColor];
                     CGRect cf = cell.frame;
                     cf.origin.x = 0.0;
                     cf.size.width = w;

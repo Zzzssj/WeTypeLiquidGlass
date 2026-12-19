@@ -48,31 +48,31 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithRed:0.46 green:0.46 blue:0.49 alpha:0.94];
+            return [UIColor colorWithRed:0.55 green:0.55 blue:0.58 alpha:0.78];
         }
-        // 使用真实深灰 RGB（即使底层忽略 alpha 也不会发白），贴近苹果深色键盘 #545458
-        return [UIColor colorWithRed:0.33 green:0.33 blue:0.35 alpha:0.90];
+        // 深色液态玻璃主键：半透明通透深灰（透出底层壁纸光感，且即使去 alpha 也是深灰不会变白）
+        return [UIColor colorWithRed:0.42 green:0.42 blue:0.45 alpha:0.62];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:1.0];
+        return [UIColor colorWithRed:0.84 green:0.86 blue:0.90 alpha:0.85];
     }
-    // 纯净冷雪白（消除任何偏黄感）
-    return [UIColor colorWithRed:0.992 green:0.996 blue:1.0 alpha:1.0];
+    // 浅色液态玻璃主键：高透纯净纯白（alpha=0.90 让 iOS 27 底层玻璃亮度透出，呈现通透水晶质感）
+    return [UIColor colorWithWhite:1.0 alpha:0.90];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
     if (isDark) {
         if (highlighted) {
-            return [UIColor colorWithRed:0.33 green:0.33 blue:0.35 alpha:0.92];
+            return [UIColor colorWithRed:0.42 green:0.42 blue:0.45 alpha:0.72];
         }
-        // 苹果官方深色功能键 #323236
-        return [UIColor colorWithRed:0.20 green:0.20 blue:0.22 alpha:0.90];
+        // 深色液态玻璃功能键：更轻透的深灰玻璃
+        return [UIColor colorWithRed:0.24 green:0.24 blue:0.27 alpha:0.55];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1.0];
+        return [UIColor colorWithWhite:1.0 alpha:0.92];
     }
-    // iOS 27 浅色功能键：清透冷银灰（既明显区分主白键，又不沉闷发暗）
-    return [UIColor colorWithRed:0.845 green:0.862 blue:0.890 alpha:0.94];
+    // 浅色液态玻璃功能键：清透低不透明度冷银灰（与原生顶栏玻璃融为一体）
+    return [UIColor colorWithRed:0.72 green:0.75 blue:0.80 alpha:0.32];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
