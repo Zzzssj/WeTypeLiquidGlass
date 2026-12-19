@@ -58,8 +58,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
     }
-    // 对齐苹果 iOS 27 浅色官方键盘：高透液态玻璃白（alpha=0.72 柔和透出底层色彩）
-    return [UIColor colorWithWhite:1.0 alpha:0.72];
+    // 对齐苹果 iOS 27 浅色官方键盘：黄金亮度平衡点（alpha=0.94，白底页面明亮通透不发灰，彩底页面保留柔和微透）
+    return [UIColor colorWithWhite:1.0 alpha:0.94];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -71,10 +71,10 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
         return [UIColor colorWithWhite:1.0 alpha:0.16];
     }
     if (highlighted) {
-        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
+        return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.92];
     }
-    // 对齐苹果 iOS 27 浅色官方键盘：功能区与字母键统一为高透液态玻璃白
-    return [UIColor colorWithWhite:1.0 alpha:0.72];
+    // 对齐苹果 iOS 27 浅色官方键盘：功能区与字母键统一为明亮微透白
+    return [UIColor colorWithWhite:1.0 alpha:0.94];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
