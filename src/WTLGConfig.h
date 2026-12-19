@@ -12,35 +12,38 @@ typedef NS_ENUM(NSInteger, WTLGKeyRole) {
     WTLGKeyRoleIgnore = 0,
     WTLGKeyRolePrimary = 1,   // 九宫格拼音键 / 数字键 0-9 / 空格
     WTLGKeyRoleSecondary = 2, // 左侧符号栏、符号、123、删除、换行/重输
-    WTLGKeyRoleAccent = 3,    // 蓝色确认/发送/搜索键
+    WTLGKeyRoleAccent = 3,    // 苹果蓝回车/发送/搜索/确认键
 };
+
+/// 判断颜色是否为微信标志性绿色（用于统一替换为苹果蓝）
+BOOL WTLGIsWeChatGreen(UIColor * _Nullable color);
 
 @interface WTLGConfig : NSObject
 
 + (instancetype)sharedConfig;
 
-/// 是否启用插件
 @property (nonatomic, assign) BOOL enabled;
-
-/// 是否仅对九宫格拼音与数字键盘生效
 @property (nonatomic, assign) BOOL onlyT9AndNumberPad;
-
-/// 是否开启三指三击导出视图结构
 @property (nonatomic, assign) BOOL enableHierarchyInspector;
 
-/// 5 列均分布局参数（与微信输入法原外边距/间距保持和谐一致）
+/// 5 列均分布局参数（仅调整 X 轴位置与宽度，Y 轴高度完全交由微信输入法自身设置）
 @property (nonatomic, assign) CGFloat horizontalOuterMargin;
 @property (nonatomic, assign) CGFloat horizontalKeyGap;
 
-/// 苹果官方圆角半径（无双层框）
+/// 苹果官方 iOS 27 圆角半径
 @property (nonatomic, assign) CGFloat keyCornerRadius;
 
-// 苹果官方键盘浅色 / 深色按键配色
+/// 键帽字号微调（负值表示缩小，单位 pt）
+@property (nonatomic, assign) CGFloat keycapFontSizeDelta;
+
+// 苹果官方 iOS 27 配色
+- (UIColor *)appleBlueColorForDark:(BOOL)isDark;
 - (UIColor *)primaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted;
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted;
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted;
-- (UIColor *)keyDropShadowColorForDark:(BOOL)isDark;
-- (CGFloat)keyDropShadowOpacityForDark:(BOOL)isDark;
+- (UIColor *)keyShadowColorForDark:(BOOL)isDark;
+- (UIColor *)candidateTextColorForDark:(BOOL)isDark;
+- (UIColor *)candidateHighlightBgForDark:(BOOL)isDark;
 
 @end
 

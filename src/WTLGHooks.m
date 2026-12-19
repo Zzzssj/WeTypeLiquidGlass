@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <os/log.h>
 #import "WTLGConfig.h"
 #import "WTLGStyler.h"
@@ -8,6 +9,42 @@
 #import "WTLGAppGroupFix.h"
 
 __weak static UIView *gWTLGActiveKeyboardRootView = nil;
+
+#pragma mark - Original IMP Storage (WeType 4.0.2 build 755 Native Hooks)
+
+static UIColor *(*gOrigKeyBgColor)(id, SEL) = NULL;
+static UIColor *(*gOrigKeyShadowColor)(id, SEL) = NULL;
+static UIColor *(*gOrigKeyTintColor)(id, SEL) = NULL;
+static UIColor *(*gOrigKeySubTintColor)(id, SEL) = NULL;
+static UIImage *(*gOrigKeyForegroundImg)(id, SEL) = NULL;
+static void (*gOrigKeyLayoutSubviews)(id, SEL) = NULL;
+
+static CGFloat (*gOrigItemCornerRadius)(id, SEL) = NULL;
+
+static void (*gOrigReturnUpdateStyle)(id, SEL) = NULL;
+
+static void (*gOrigCandidateApplyText)(id, SEL) = NULL;
+static void (*gOrigCandidateUpdateBg)(id, SEL) = NULL;
+
+static UIButton *(*gOrigFactoryLogoButton)(id, SEL) = NULL;
+static void (*gOrigMainInputLayout)(id, SEL) = NULL;
+static void (*gOrigToolbarAppearance)(id, SEL) = NULL;
+
+#pragma mark - Helpers
+
+static IMP WTLGReplaceMethod(Class cls, SEL sel, IMP newImp) {
+    if (!cls || !sel || !newImp) return NULL;
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return NULL;
+    return method_setImplementation(m, newImp);
+}
+
+static IMP WTLGReplaceClassMethod(Class cls, SEL sel, IMP newImp) {
+    if (!cls || !sel || !newImp) return NULL;
+    Method m = class_getClassMethod(cls, sel);
+    if (!m) return NULL;
+    return method_setImplementation(m, newImp);
+}
 
 static void WTLGSwizzleMethod(Class cls, SEL originalSel, SEL swizzledSel) {
     if (!cls) return;
@@ -29,7 +66,164 @@ static void WTLGSwizzleMethod(Class cls, SEL originalSel, SEL swizzledSel) {
     }
 }
 
-#pragma mark - UIInputViewController Hooks
+static BOOL WTLGKeyIsHighlighted(id key) {
+    if ([key isKindOfClass:[UIControl class]]) {
+        return ((UIControl *)key).isHighlighted;
+    }
+    SEL sel = NSSelectorFromString(@"isHighlighted");
+    Method m = class_getInstanceMethod(object_getClass(key), sel);
+    if (m && method_getNumberOfArguments(m) == 2) {
+        char rt[4] = {0};
+        method_getReturnType(m, rt, sizeof(rt));
+        if (rt[0] == 'B' || rt[0] == 'c') {
+            return ((BOOL (*)(id, SEL))method_getImplementation(m))(key, sel);
+        }
+    }
+    return NO;
+}
+
+#pragma mark - Native WBKeyView / WBKeyViewItem Hooks
+
+static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
+    WTLGKeyRole role = WTLGKeyRoleIgnore;
+    BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    WTLGConfig *cfg = [WTLGConfig sharedConfig];
+
+    if (cfg.enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
+        BOOL pressed = WTLGKeyIsHighlighted(self);
+        switch (role) {
+            case WTLGKeyRoleAccent:
+                return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
+            case WTLGKeyRoleSecondary:
+                return [cfg secondaryKeyFillColorForDark:isDark highlighted:pressed];
+            case WTLGKeyRolePrimary:
+            default:
+                return [cfg primaryKeyFillColorForDark:isDark highlighted:pressed];
+        }
+    }
+
+    UIColor *orig = gOrigKeyBgColor ? gOrigKeyBgColor(self, _cmd) : nil;
+    if (cfg.enabled && WTLGIsWeChatGreen(orig)) {
+        return [cfg appleBlueColorForDark:isDark];
+    }
+    return orig;
+}
+
+static UIColor *WTLG_KeyShadowColor(UIView *self, SEL _cmd) {
+    WTLGKeyRole role = WTLGKeyRoleIgnore;
+    if ([WTLGConfig sharedConfig].enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
+        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        return [[WTLGConfig sharedConfig] keyShadowColorForDark:isDark];
+    }
+    return gOrigKeyShadowColor ? gOrigKeyShadowColor(self, _cmd) : nil;
+}
+
+static UIImage *WTLG_KeyForegroundImage(UIView *self, SEL _cmd) {
+    WTLGKeyRole role = WTLGKeyRoleIgnore;
+    if ([WTLGConfig sharedConfig].enabled && [[WTLGStyler sharedStyler] isKeyViewInTargetPanel:self outRole:&role]) {
+        // 半透明液态玻璃按键不需要不透明前景贴图，避免发灰/色差
+        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        if (isDark || role == WTLGKeyRoleSecondary) {
+            return nil;
+        }
+    }
+    return gOrigKeyForegroundImg ? gOrigKeyForegroundImg(self, _cmd) : nil;
+}
+
+static UIColor *WTLG_KeyTintColor(UIView *self, SEL _cmd) {
+    UIColor *orig = gOrigKeyTintColor ? gOrigKeyTintColor(self, _cmd) : nil;
+    if ([WTLGConfig sharedConfig].enabled && WTLGIsWeChatGreen(orig)) {
+        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        return [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
+    }
+    return orig;
+}
+
+static UIColor *WTLG_KeySubTintColor(UIView *self, SEL _cmd) {
+    UIColor *orig = gOrigKeySubTintColor ? gOrigKeySubTintColor(self, _cmd) : nil;
+    if ([WTLGConfig sharedConfig].enabled && WTLGIsWeChatGreen(orig)) {
+        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        return [[WTLGConfig sharedConfig] appleBlueColorForDark:isDark];
+    }
+    return orig;
+}
+
+static CGFloat WTLG_ItemCornerRadius(id self, SEL _cmd) {
+    if ([WTLGConfig sharedConfig].enabled) {
+        return [WTLGConfig sharedConfig].keyCornerRadius;
+    }
+    return gOrigItemCornerRadius ? gOrigItemCornerRadius(self, _cmd) : 8.5;
+}
+
+static void WTLG_KeyLayoutSubviews(UIView *self, SEL _cmd) {
+    if (gOrigKeyLayoutSubviews) {
+        gOrigKeyLayoutSubviews(self, _cmd);
+    }
+    if ([NSStringFromClass([self class]) isEqualToString:@"WBReturnKeyView"]) {
+        [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self titleOverride:nil];
+    }
+    if (gWTLGActiveKeyboardRootView) {
+        [[WTLGStyler sharedStyler] scheduleStylePassForRootView:gWTLGActiveKeyboardRootView];
+    }
+}
+
+#pragma mark - Native WBReturnKeyView Hooks (Return PNG Icons)
+
+static void WTLG_ReturnUpdateStyle(UIView *self, SEL _cmd) {
+    if (gOrigReturnUpdateStyle) {
+        gOrigReturnUpdateStyle(self, _cmd);
+    }
+    [[WTLGStyler sharedStyler] updateReturnIconForKeyView:self titleOverride:nil];
+}
+
+#pragma mark - Native WBCandidateCell Hooks (Green -> Apple Black/White)
+
+static void WTLG_CandidateApplyText(UIView *self, SEL _cmd) {
+    if (gOrigCandidateApplyText) {
+        gOrigCandidateApplyText(self, _cmd);
+    }
+    [[WTLGStyler sharedStyler] applyOfficialCandidateStyleToCell:self];
+}
+
+static void WTLG_CandidateUpdateBg(UIView *self, SEL _cmd) {
+    if (gOrigCandidateUpdateBg) {
+        gOrigCandidateUpdateBg(self, _cmd);
+    }
+    [[WTLGStyler sharedStyler] applyOfficialCandidateStyleToCell:self];
+}
+
+#pragma mark - Native Logo & Toolbar Hooks (Green -> Apple Blue)
+
+static UIButton *WTLG_FactoryLogoButton(id self, SEL _cmd) {
+    UIButton *btn = gOrigFactoryLogoButton ? gOrigFactoryLogoButton(self, _cmd) : nil;
+    [[WTLGStyler sharedStyler] applyAppleBlueToLogoButton:btn];
+    return btn;
+}
+
+static void WTLG_MainInputLayout(UIView *self, SEL _cmd) {
+    if (gOrigMainInputLayout) {
+        gOrigMainInputLayout(self, _cmd);
+    }
+    SEL logoSel = NSSelectorFromString(@"logoButton");
+    if ([self respondsToSelector:logoSel]) {
+        id btn = ((id (*)(id, SEL))objc_msgSend)(self, logoSel);
+        if ([btn isKindOfClass:[UIButton class]]) {
+            [[WTLGStyler sharedStyler] applyAppleBlueToLogoButton:(UIButton *)btn];
+        }
+    }
+    if (gWTLGActiveKeyboardRootView) {
+        [[WTLGStyler sharedStyler] scheduleStylePassForRootView:gWTLGActiveKeyboardRootView];
+    }
+}
+
+static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
+    if (gOrigToolbarAppearance) {
+        gOrigToolbarAppearance(self, _cmd);
+    }
+    [[WTLGStyler sharedStyler] recolorWeChatGreenToAppleBlueInView:self];
+}
+
+#pragma mark - UIInputViewController Lifecycle Hooks
 
 @implementation UIInputViewController (WTLGHooks)
 
@@ -68,60 +262,54 @@ static void WTLGSwizzleMethod(Class cls, SEL originalSel, SEL swizzledSel) {
 
 @end
 
-#pragma mark - UIView Layout Hook (捕获九宫格 / 数字 / 26键 切换)
-
-@implementation UIView (WTLGHooks)
-
-- (void)wtlg_layoutSubviews {
-    [self wtlg_layoutSubviews];
-
-    UIView *root = gWTLGActiveKeyboardRootView;
-    if (!root || WTLGIsInsideInternalStylePass()) return;
-    if (self.tag == kWTLGBackdropViewTag || self.tag == kWTLGKeyCapViewTag) return;
-
-    if (self == root || [self isDescendantOfView:root]) {
-        [[WTLGStyler sharedStyler] scheduleStylePassForRootView:root];
-    }
-}
-
-@end
-
-#pragma mark - UIControl Highlight Hook (同步按键按下反馈)
-
-@implementation UIControl (WTLGHooks)
-
-- (void)wtlg_setHighlighted:(BOOL)highlighted {
-    [self wtlg_setHighlighted:highlighted];
-    if ([self viewWithTag:kWTLGKeyCapViewTag]) {
-        [[WTLGStyler sharedStyler] updateHighlightState:highlighted forKeyView:self];
-    }
-}
-
-@end
-
-#pragma mark - CALayer Shadow Blocker Hook (彻底拦截白色阴影覆写)
-
-@implementation CALayer (WTLGHooks)
-
-- (void)wtlg_setShadowColor:(CGColorRef)shadowColor {
-    if (!WTLGIsInsideInternalStylePass() && WTLGLayerShouldBlockExternalShadow(self)) {
-        [self wtlg_setShadowColor:NULL];
-        return;
-    }
-    [self wtlg_setShadowColor:shadowColor];
-}
-
-- (void)wtlg_setShadowOpacity:(float)shadowOpacity {
-    if (!WTLGIsInsideInternalStylePass() && WTLGLayerShouldBlockExternalShadow(self)) {
-        [self wtlg_setShadowOpacity:0.0f];
-        return;
-    }
-    [self wtlg_setShadowOpacity:shadowOpacity];
-}
-
-@end
-
 #pragma mark - Constructor Entry Point
+
+static void WTLGInstallWeTypeNativeHooks(void) {
+    Class keyCls = NSClassFromString(@"WBKeyView");
+    if (keyCls) {
+        gOrigKeyBgColor       = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"backgroundColorForCurrentState"), (IMP)WTLG_KeyBackgroundColor);
+        gOrigKeyShadowColor   = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"shadowColorForCurrentState"), (IMP)WTLG_KeyShadowColor);
+        gOrigKeyTintColor     = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"tintColorForCurrentState"), (IMP)WTLG_KeyTintColor);
+        gOrigKeySubTintColor  = (UIColor *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"subTintColorForCurrentState"), (IMP)WTLG_KeySubTintColor);
+        gOrigKeyForegroundImg = (UIImage *(*)(id, SEL))WTLGReplaceMethod(keyCls, NSSelectorFromString(@"foregroundImageForCurrentState"), (IMP)WTLG_KeyForegroundImage);
+        gOrigKeyLayoutSubviews = (void (*)(id, SEL))WTLGReplaceMethod(keyCls, @selector(layoutSubviews), (IMP)WTLG_KeyLayoutSubviews);
+    }
+
+    Class keyItemCls = NSClassFromString(@"WBKeyViewItem");
+    if (keyItemCls) {
+        gOrigItemCornerRadius = (CGFloat (*)(id, SEL))WTLGReplaceMethod(keyItemCls, @selector(cornerRadius), (IMP)WTLG_ItemCornerRadius);
+    }
+
+    Class returnCls = NSClassFromString(@"WBReturnKeyView");
+    if (returnCls) {
+        gOrigReturnUpdateStyle = (void (*)(id, SEL))WTLGReplaceMethod(returnCls, NSSelectorFromString(@"updateReturnStyle"), (IMP)WTLG_ReturnUpdateStyle);
+    }
+
+    Class candCellCls = NSClassFromString(@"WBCandidateCell");
+    if (candCellCls) {
+        gOrigCandidateApplyText = (void (*)(id, SEL))WTLGReplaceMethod(candCellCls, NSSelectorFromString(@"applyLabelAttributedText"), (IMP)WTLG_CandidateApplyText);
+        gOrigCandidateUpdateBg  = (void (*)(id, SEL))WTLGReplaceMethod(candCellCls, NSSelectorFromString(@"updateHighlightedBg"), (IMP)WTLG_CandidateUpdateBg);
+    }
+
+    Class factoryCls = NSClassFromString(@"WBUIFactory");
+    if (factoryCls) {
+        gOrigFactoryLogoButton = (UIButton *(*)(id, SEL))WTLGReplaceClassMethod(factoryCls, NSSelectorFromString(@"logoButton"), (IMP)WTLG_FactoryLogoButton);
+    }
+
+    Class mainInputCls = NSClassFromString(@"WBMainInputView");
+    if (mainInputCls) {
+        gOrigMainInputLayout = (void (*)(id, SEL))WTLGReplaceMethod(mainInputCls, @selector(layoutSubviews), (IMP)WTLG_MainInputLayout);
+    }
+
+    Class toolbarCls = NSClassFromString(@"WBFunctionToolBar");
+    if (toolbarCls) {
+        gOrigToolbarAppearance = (void (*)(id, SEL))WTLGReplaceMethod(toolbarCls, NSSelectorFromString(@"updateButtonsAppearance"), (IMP)WTLG_ToolbarAppearance);
+    }
+
+    os_log(OS_LOG_DEFAULT, "[WeTypeLiquidGlass] Native hooks installed: key=%d shadow=%d radius=%d return=%d cand=%d logo=%d",
+           gOrigKeyBgColor != NULL, gOrigKeyShadowColor != NULL, gOrigItemCornerRadius != NULL,
+           gOrigReturnUpdateStyle != NULL, gOrigCandidateApplyText != NULL, gOrigFactoryLogoButton != NULL);
+}
 
 __attribute__((constructor))
 static void WTLGInitialize(void) {
@@ -147,9 +335,6 @@ static void WTLGInitialize(void) {
         WTLGSwizzleMethod([UIInputViewController class], @selector(viewDidLayoutSubviews), @selector(wtlg_viewDidLayoutSubviews));
         WTLGSwizzleMethod([UIInputViewController class], @selector(traitCollectionDidChange:), @selector(wtlg_traitCollectionDidChange:));
 
-        WTLGSwizzleMethod([UIView class], @selector(layoutSubviews), @selector(wtlg_layoutSubviews));
-        WTLGSwizzleMethod([UIControl class], @selector(setHighlighted:), @selector(wtlg_setHighlighted:));
-        WTLGSwizzleMethod([CALayer class], @selector(setShadowColor:), @selector(wtlg_setShadowColor:));
-        WTLGSwizzleMethod([CALayer class], @selector(setShadowOpacity:), @selector(wtlg_setShadowOpacity:));
+        WTLGInstallWeTypeNativeHooks();
     });
 }

@@ -5,6 +5,7 @@ OUT_DYLIB  = $(BUILD_DIR)/$(DYLIB_NAME)
 SRCS = \
 	src/WTLGConfig.m \
 	src/WTLGKeyboardClassifier.m \
+	src/WTLGReturnIcons.m \
 	src/WTLGStyler.m \
 	src/WTLGInspector.m \
 	src/WTLGAppGroupFix.m \
