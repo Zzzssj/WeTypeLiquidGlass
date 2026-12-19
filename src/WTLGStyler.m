@@ -27,18 +27,25 @@ void WTLGSetActiveInputViewController(UIInputViewController * _Nullable vc) {
 }
 
 BOOL WTLGIsDarkAppearance(UIView * _Nullable view) {
+    UIInputViewController *vc = gWTLGActiveInputVC;
+    if (vc) {
+        // 最高优先级：遵循宿主 App 明确请求的键盘外观（解决「系统深色 + 软件仅浅色」误判成深色灰键的问题）
+        UIKeyboardAppearance kbApp = vc.textDocumentProxy.keyboardAppearance;
+        if (kbApp == UIKeyboardAppearanceLight) {
+            return NO;
+        }
+        if (kbApp == UIKeyboardAppearanceDark) {
+            return YES;
+        }
+    }
     if (view && view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
         return YES;
     }
-    UIInputViewController *vc = gWTLGActiveInputVC;
     if (vc) {
-        if (vc.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return YES;
-        }
         if (vc.view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
             return YES;
         }
-        if (vc.textDocumentProxy.keyboardAppearance == UIKeyboardAppearanceDark) {
+        if (vc.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
             return YES;
         }
     }
