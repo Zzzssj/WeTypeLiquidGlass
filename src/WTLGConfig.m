@@ -32,8 +32,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
         _horizontalKeyGap = 6.0;
         // 对齐苹果 iOS 27 Liquid Glass 官方更圆润的连续圆角
         _keyCornerRadius = 12.0;
-        // 只缩小大于 15.0pt 的九宫格大字母，与两侧功能键原小字号齐平，绝不放大功能键
-        _unifiedKeycapFontSize = 15.0;
+        // 对齐苹果官方九宫格与功能键精致字号（15.5pt Medium）
+        _unifiedKeycapFontSize = 15.5;
     }
     return self;
 }

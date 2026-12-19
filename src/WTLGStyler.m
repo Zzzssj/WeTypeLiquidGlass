@@ -14,40 +14,10 @@ static const void *kWTLGOrigFontSizeAssocKey    = &kWTLGOrigFontSizeAssocKey;
 static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
 static const void *kWTLGReturnActiveAssocKey    = &kWTLGReturnActiveAssocKey;
 static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
-static const void *kWTLGGlassDarkStateAssocKey  = &kWTLGGlassDarkStateAssocKey;
 
 BOOL WTLGHasNativeGlassEffect(void) {
-    // 仅由系统外层底板承担 UIGlassEffect，单个按键保持官方无边框平面冷白/深灰玻璃质感，不叠加凸面气泡边
-    return NO;
-}
-
-static UIVisualEffect * _Nullable WTLGCreateNativeKeyGlassEffect(BOOL isDark) {
-    Class glassCls = NSClassFromString(@"UIGlassEffect");
-    if (!glassCls) return nil;
-    @try {
-        id effect = nil;
-        SEL styleSel = NSSelectorFromString(@"effectWithStyle:");
-        if ([glassCls respondsToSelector:styleSel]) {
-            // 0 = UIGlassEffectStyleRegular（真·液态玻璃光学折射与边缘高光）
-            effect = ((id (*)(id, SEL, NSInteger))objc_msgSend)(glassCls, styleSel, 0);
-        } else {
-            effect = [[glassCls alloc] init];
-        }
-        if ([effect isKindOfClass:[UIVisualEffect class]]) {
-            SEL setTintSel = NSSelectorFromString(@"setTintColor:");
-            if ([effect respondsToSelector:setTintSel]) {
-                // 浅色：极纯净冷雪白光学 tint（微信里高亮纯白不偏黄，App Store 里 GPU 实时折射透出彩光）
-                // 深色：轻透玻璃白阶 tint（自然融入深色液态玻璃底板）
-                UIColor *tint = isDark
-                    ? [UIColor colorWithWhite:1.0 alpha:0.10]
-                    : [UIColor colorWithRed:0.992 green:0.996 blue:1.0 alpha:0.72];
-                ((void (*)(id, SEL, UIColor *))objc_msgSend)(effect, setTintSel, tint);
-            }
-            return (UIVisualEffect *)effect;
-        }
-    } @catch (__unused NSException *ex) {
-    }
-    return nil;
+    // 浅色模式启用 CoreAnimation 原生 plusL 提亮混合背景层，打破“微信发黄 vs App Store 不透”的物理限制
+    return YES;
 }
 
 __weak static UIInputViewController *gWTLGActiveInputVC = nil;
@@ -394,59 +364,49 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     }
 }
 
-#pragma mark - Native iOS 27 UIGlassEffect Keycap (Scheme A)
+#pragma mark - CoreAnimation Native plusL Light-Mode Keycap Layer (UIKitCore Mechanism)
 
 - (void)syncNativeGlassForKeyView:(UIView *)keyView isAccentBlue:(BOOL)isAccentBlue isHighlighted:(BOOL)isHighlighted {
-    if (!keyView || !WTLGHasNativeGlassEffect() || CGRectIsEmpty(keyView.bounds)) return;
+    if (!keyView || CGRectIsEmpty(keyView.bounds)) return;
 
-    UIVisualEffectView *glassView = (UIVisualEffectView *)[keyView viewWithTag:kWTLGKeyGlassTag];
-    if (isAccentBlue) {
-        if (glassView) glassView.hidden = YES;
+    BOOL isDark = WTLGIsDarkAppearance(keyView);
+    UIView *plusLView = [keyView viewWithTag:kWTLGKeyGlassTag];
+
+    // 深色模式或蓝色强调键不使用 plusL 层（深色模式沿用已验证完美的 0.16 玻璃灰）
+    if (isDark || isAccentBlue) {
+        if (plusLView) plusLView.hidden = YES;
         return;
     }
 
-    BOOL isDark = WTLGIsDarkAppearance(keyView);
-    if (![glassView isKindOfClass:[UIVisualEffectView class]]) {
-        UIVisualEffect *effect = WTLGCreateNativeKeyGlassEffect(isDark);
-        if (!effect) return;
-        glassView = [[UIVisualEffectView alloc] initWithEffect:effect];
-        glassView.tag = kWTLGKeyGlassTag;
-        glassView.userInteractionEnabled = NO;
-        glassView.clipsToBounds = YES;
-        glassView.layer.cornerCurve = kCACornerCurveContinuous;
-        glassView.layer.cornerRadius = [WTLGConfig sharedConfig].keyCornerRadius;
-        glassView.frame = keyView.bounds;
-        objc_setAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey, @(isDark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [keyView insertSubview:glassView atIndex:0];
+    if (!plusLView) {
+        plusLView = [[UIView alloc] initWithFrame:keyView.bounds];
+        plusLView.tag = kWTLGKeyGlassTag;
+        plusLView.userInteractionEnabled = NO;
+        plusLView.layer.cornerCurve = kCACornerCurveContinuous;
+        plusLView.layer.cornerRadius = [WTLGConfig sharedConfig].keyCornerRadius;
+        [keyView insertSubview:plusLView atIndex:0];
     } else {
-        glassView.hidden = NO;
-        NSNumber *prevDark = objc_getAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey);
-        if (!prevDark || prevDark.boolValue != isDark) {
-            UIVisualEffect *effect = WTLGCreateNativeKeyGlassEffect(isDark);
-            if (effect) {
-                glassView.effect = effect;
-                objc_setAssociatedObject(glassView, kWTLGGlassDarkStateAssocKey, @(isDark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-        }
-        if (!CGRectEqualToRect(glassView.frame, keyView.bounds)) {
-            glassView.frame = keyView.bounds;
+        plusLView.hidden = NO;
+        if (!CGRectEqualToRect(plusLView.frame, keyView.bounds)) {
+            plusLView.frame = keyView.bounds;
         }
         CGFloat r = [WTLGConfig sharedConfig].keyCornerRadius;
-        if (fabs(glassView.layer.cornerRadius - r) > 0.1) {
-            glassView.layer.cornerRadius = r;
+        if (fabs(plusLView.layer.cornerRadius - r) > 0.1) {
+            plusLView.layer.cornerRadius = r;
         }
-        if (keyView.subviews.firstObject != glassView) {
-            [keyView sendSubviewToBack:glassView];
+        if (keyView.subviews.firstObject != plusLView) {
+            [keyView sendSubviewToBack:plusLView];
         }
     }
 
-    // 按下态叠加一层柔和按压反馈，松开即恢复纯净液态玻璃
     if (isHighlighted) {
-        glassView.contentView.backgroundColor = isDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.20]
-            : [UIColor colorWithRed:0.78 green:0.81 blue:0.86 alpha:0.35];
+        // 按下态切回普通混合，显示清晰触感灰
+        plusLView.layer.compositingFilter = nil;
+        plusLView.backgroundColor = [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.92];
     } else {
-        glassView.contentView.backgroundColor = [UIColor clearColor];
+        // 浅色常态：使用 UIKitCore 原生 plusL 提亮混合（在微信灰底上顶满 100% 纯雪白，在 App Store 彩底上保留柔和色彩透光）
+        plusLView.layer.compositingFilter = @"plusL";
+        plusLView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.26];
     }
 }
 
@@ -538,11 +498,15 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     }
 }
 
-#pragma mark - Unified Keycap Font Size
+#pragma mark - Unified Apple System Font Sharpness (SF Pro / PingFang Medium)
 
 - (void)applyCompactKeycapFontToKeyView:(UIView *)keyView {
     CGFloat unifiedSize = [WTLGConfig sharedConfig].unifiedKeycapFontSize;
     if (unifiedSize < 10.0) return;
+
+    BOOL isDark = WTLGIsDarkAppearance(keyView);
+    UIColor *crispTextColor = isDark ? [UIColor whiteColor] : [UIColor blackColor];
+    CGFloat scale = UIScreen.mainScreen.scale;
 
     for (UIView *sub in keyView.subviews) {
         if (![sub isKindOfClass:[UILabel class]]) continue;
@@ -557,15 +521,28 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         // 忽略极小的角标/副标题文字（<=12.5pt）
         if (origSizeNum.doubleValue <= 12.5) continue;
 
-        // 数字键盘的单个 0-9 大数字保持 19pt；其余仅缩小大于 15.0pt 的九宫格大字母，绝不放大功能区原有字号
         NSString *t = [lbl.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         BOOL isSingleDigit = (t.length == 1 && [t characterAtIndex:0] >= '0' && [t characterAtIndex:0] <= '9');
-        CGFloat maxAllowed = isSingleDigit ? 19.0 : unifiedSize;
-        CGFloat targetSize = MIN(origSizeNum.doubleValue, maxAllowed);
 
-        if (fabs(lbl.font.pointSize - targetSize) > 0.2) {
-            lbl.font = [lbl.font fontWithSize:targetSize];
+        // 切换为苹果系统原生字体（SF Pro / PingFang SC）+ 利落字重 + 100% 纯黑/纯白，还原官方字体锐度
+        UIFont *appleFont = isSingleDigit
+            ? [UIFont systemFontOfSize:20.0 weight:UIFontWeightRegular]
+            : [UIFont systemFontOfSize:MIN(origSizeNum.doubleValue, unifiedSize) weight:UIFontWeightMedium];
+
+        if (![lbl.font isEqual:appleFont]) {
+            lbl.font = appleFont;
         }
+        lbl.textColor = crispTextColor;
+        lbl.shadowColor = nil;
+        lbl.shadowOffset = CGSizeZero;
+
+        // 像素网格对齐，消除半像素模糊
+        CGRect lf = lbl.frame;
+        lf.origin.x = round(lf.origin.x * scale) / scale;
+        lf.origin.y = round(lf.origin.y * scale) / scale;
+        lf.size.width = round(lf.size.width * scale) / scale;
+        lf.size.height = round(lf.size.height * scale) / scale;
+        lbl.frame = lf;
     }
 }
 

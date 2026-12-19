@@ -113,7 +113,7 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
             if (activeBlue) {
                 return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
             }
-            if (WTLGHasNativeGlassEffect()) {
+            if (!isDark && WTLGHasNativeGlassEffect()) {
                 return [UIColor clearColor];
             }
             return [cfg secondaryKeyFillColorForDark:isDark highlighted:pressed];
@@ -125,9 +125,9 @@ static UIColor *WTLG_KeyBackgroundColor(UIView *self, SEL _cmd) {
             return [cfg accentKeyFillColorForDark:isDark highlighted:pressed];
         }
 
-        // iOS 26/27 原生 UIGlassEffect 液态玻璃材质：底色返回 clearColor，由原生玻璃视图承担折射与亮白渲染
-        if (WTLGHasNativeGlassEffect()) {
-            [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self isAccentBlue:NO isHighlighted:pressed];
+        // 浅色模式启用 plusL 提亮混合层（底色返回 clearColor）；深色模式继续沿用 0.16 玻璃灰
+        [[WTLGStyler sharedStyler] syncNativeGlassForKeyView:self isAccentBlue:NO isHighlighted:pressed];
+        if (!isDark && WTLGHasNativeGlassEffect()) {
             return [UIColor clearColor];
         }
 
