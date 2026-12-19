@@ -32,8 +32,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
         _horizontalKeyGap = 6.0;
         // 对齐苹果 iOS 27 Liquid Glass 官方更圆润的连续圆角
         _keyCornerRadius = 12.0;
-        // 九宫格字母与两侧功能键（符号/123/换行/重输）统一 16.5pt，视觉完全齐平
-        _unifiedKeycapFontSize = 16.5;
+        // 只缩小大于 15.0pt 的九宫格大字母，与两侧功能键原小字号齐平，绝不放大功能键
+        _unifiedKeycapFontSize = 15.0;
     }
     return self;
 }
@@ -58,8 +58,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
     }
-    // 对齐苹果 iOS 27 浅色官方键盘：带微透液态玻璃质感的纯白（透出底层色彩光晕）
-    return [UIColor colorWithWhite:1.0 alpha:0.84];
+    // 对齐苹果 iOS 27 浅色官方键盘：高透液态玻璃白（alpha=0.72 柔和透出底层色彩）
+    return [UIColor colorWithWhite:1.0 alpha:0.72];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -73,8 +73,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
     }
-    // 对齐苹果 iOS 27 浅色官方键盘：功能区与字母键统一为微透液态玻璃白
-    return [UIColor colorWithWhite:1.0 alpha:0.84];
+    // 对齐苹果 iOS 27 浅色官方键盘：功能区与字母键统一为高透液态玻璃白
+    return [UIColor colorWithWhite:1.0 alpha:0.72];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {

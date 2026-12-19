@@ -444,10 +444,11 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         // 忽略极小的角标/副标题文字（<=12.5pt）
         if (origSizeNum.doubleValue <= 12.5) continue;
 
-        // 数字键盘的单个 0-9 大数字保持 20pt，其余九宫格字母与两侧功能键统一为 16.5pt
+        // 数字键盘的单个 0-9 大数字保持 19pt；其余仅缩小大于 15.0pt 的九宫格大字母，绝不放大功能区原有字号
         NSString *t = [lbl.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         BOOL isSingleDigit = (t.length == 1 && [t characterAtIndex:0] >= '0' && [t characterAtIndex:0] <= '9');
-        CGFloat targetSize = isSingleDigit ? 20.0 : unifiedSize;
+        CGFloat maxAllowed = isSingleDigit ? 19.0 : unifiedSize;
+        CGFloat targetSize = MIN(origSizeNum.doubleValue, maxAllowed);
 
         if (fabs(lbl.font.pointSize - targetSize) > 0.2) {
             lbl.font = [lbl.font fontWithSize:targetSize];
