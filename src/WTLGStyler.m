@@ -492,8 +492,9 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         }
     }
 
-    // 26 键字母字号对齐苹果官方（小写 23.5pt Regular，大写 22.0pt Regular）
-    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 22.0 : 23.5) weight:UIFontWeightRegular];
+    // 26 键字母字号对齐苹果官方（小写 23.0pt Regular，大写 21.5pt Regular），并拉满整键框高保证 26 个字母基线 100% 齐平
+    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 21.5 : 23.0) weight:UIFontWeightRegular];
+    CGFloat baselineOffsetY = shiftActive ? 0.0 : -1.5;
     for (UIView *lKey in letterKeys) {
         for (UIView *child in lKey.subviews) {
             if ([child isKindOfClass:[UILabel class]]) {
@@ -508,13 +509,15 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                         if (![lbl.font isEqual:t26LetterFont]) {
                             lbl.font = t26LetterFont;
                         }
+                        lbl.textAlignment = NSTextAlignmentCenter;
+                        lbl.frame = CGRectMake(0.0, baselineOffsetY, lKey.bounds.size.width, lKey.bounds.size.height);
                     }
                 }
             }
         }
     }
 
-    // 2. 重排 26 键与数字/符号页底行：隐藏表情/逗号/1234，左右功能键严格等宽对称，空格无缝拉宽对齐官方
+    // 2. 重排 26 键与数字/符号页底行：隐藏表情/逗号/1234/换行，左右功能键统一调大至 24.8% 对齐官方，空格居中补满
     if (panelW > 200.0 && leftMainKey && spaceKey && returnKey) {
         for (UIView *hk in keysToHide) {
             hk.hidden = YES;
@@ -523,8 +526,8 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 
         CGFloat margin = 5.0;
         CGFloat gap = 6.0;
-        // 苹果官方 26 键底行比例：左右按键严格等宽（约 23.5%），中间全部给空格（约 51%）
-        CGFloat sideW = round(((panelW - margin * 2.0 - gap * 2.0) * 0.235) * scale) / scale;
+        // 对齐官方图 2 比例：左右键（123/← 与 回车）严格等宽且更舒展（约 24.8%，420pt 屏下约 100pt）
+        CGFloat sideW = round(((panelW - margin * 2.0 - gap * 2.0) * 0.248) * scale) / scale;
 
         CGRect lf = leftMainKey.frame;
         lf.origin.x = margin;
