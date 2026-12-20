@@ -58,8 +58,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.88];
     }
-    // Display P3 冷冰雪白（alpha=0.96）：彻底消除微信界面的暖黄观感，保持高对比清爽亮白
-    return [UIColor colorWithDisplayP3Red:0.978 green:0.990 blue:1.0 alpha:0.96];
+    // Display P3 纯净中性亮雪白（alpha=0.96）：彻底消除偏蓝与偏黄，纯净清爽
+    return [UIColor colorWithDisplayP3Red:0.996 green:0.998 blue:1.0 alpha:0.96];
 }
 
 - (UIColor *)secondaryKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -73,8 +73,8 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
     if (highlighted) {
         return [UIColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:0.92];
     }
-    // 功能区与字母键完全统一的 Display P3 冷冰雪白
-    return [UIColor colorWithDisplayP3Red:0.978 green:0.990 blue:1.0 alpha:0.96];
+    // 功能区与字母键完全统一的 Display P3 纯净中性亮雪白
+    return [UIColor colorWithDisplayP3Red:0.996 green:0.998 blue:1.0 alpha:0.96];
 }
 
 - (UIColor *)accentKeyFillColorForDark:(BOOL)isDark highlighted:(BOOL)highlighted {
@@ -85,11 +85,11 @@ BOOL WTLGIsWeChatGreen(UIColor * _Nullable color) {
 }
 
 - (UIColor *)keyShadowColorForDark:(BOOL)isDark {
-    // 极克制的冷调微影（浅色 0.10 刚好托出白键边缘立体清爽感，不会出现之前 0.24 那种脏灰条）
+    // 纯中性极轻微影（无蓝调、无脏灰条）
     if (isDark) {
         return [UIColor colorWithWhite:0.0 alpha:0.18];
     }
-    return [UIColor colorWithRed:0.05 green:0.08 blue:0.16 alpha:0.10];
+    return [UIColor colorWithWhite:0.0 alpha:0.09];
 }
 
 - (UIColor *)candidateTextColorForDark:(BOOL)isDark {

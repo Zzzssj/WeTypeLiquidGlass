@@ -187,7 +187,9 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     UIView *panel = keyView.superview;
     NSString *panelCls = NSStringFromClass([panel class]);
 
-    BOOL isT9 = ([panelCls rangeOfString:@"T9" options:NSCaseInsensitiveSearch].location != NSNotFound);
+    // 涵盖九宫格 (WBT9Panel)、26 键 (WBT26Panel) 以及符号面板 (WBFullSymbolPanel2 / WBSymbolTab)
+    BOOL isT9  = ([panelCls rangeOfString:@"T9" options:NSCaseInsensitiveSearch].location != NSNotFound);
+    BOOL isT26 = ([panelCls rangeOfString:@"T26" options:NSCaseInsensitiveSearch].location != NSNotFound);
     BOOL isSymbolPanel = NO;
     UIView *anc = panel;
     for (int i = 0; i < 4 && anc; i++) {
@@ -200,31 +202,10 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         anc = anc.superview;
     }
 
-    BOOL isTarget = (isT9 || isSymbolPanel);
+    BOOL isTarget = (isT9 || isT26 || isSymbolPanel);
 
     if (!isTarget && [panelCls hasPrefix:@"WB"] && [panelCls rangeOfString:@"Panel" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-        NSMutableSet<NSString *> *digits = [NSMutableSet set];
-        NSMutableSet<NSString *> *letters = [NSMutableSet set];
-        NSMutableSet<NSString *> *symbols = [NSMutableSet set];
-        NSSet<NSString *> *symbolProbe = [NSSet setWithObjects:@";", @"#", @"%", @"&", @"^", @"*", @"+", @"=", @"~", @"(", @")", nil];
-        for (UIView *sub in panel.subviews) {
-            if (sub.hidden || sub.alpha < 0.05) continue;
-            for (UIView *child in sub.subviews) {
-                if ([child isKindOfClass:[UILabel class]]) {
-                    NSString *t = [((UILabel *)child).text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                    if (t.length == 1) {
-                        unichar c = [t characterAtIndex:0];
-                        if (c >= '0' && c <= '9') [digits addObject:t];
-                        else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) [letters addObject:[t uppercaseString]];
-                        else if ([symbolProbe containsObject:t]) [symbols addObject:t];
-                    }
-                }
-            }
-        }
-        // 数字面板 或 符号面板（均排除 26 键 QWERTY 字母面板）
-        if ((digits.count >= 8 || symbols.count >= 4) && letters.count < 6) {
-            isTarget = YES;
-        }
+        isTarget = YES;
     }
 
     if (!isTarget) return NO;
@@ -319,6 +300,15 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 
     [self recolorWeChatGreenToAppleBlueInView:rootView];
 
+    // 2. 先检查是否为 26 键面板（WBT26Panel）：去掉底行逗号键并拉宽空格 + 同步官方配色与纯黑白锐利字色
+    UIView *t26Panel = [self findVisibleT26PanelInRootView:rootView];
+    if (t26Panel) {
+        [self clearAncestorsBackgroundFromPanel:t26Panel upToRoot:rootView];
+        [self styleAndRemoveCommaInT26Panel:t26Panel];
+        return;
+    }
+
+    // 3. 定位九宫格拼音 / 数字面板
     WTLGKeyboardMode mode = WTLGKeyboardModeOther;
     UIView *panel = [WTLGKeyboardClassifier findActiveKeyPanelInRootView:rootView outMode:&mode];
     if (!panel || mode == WTLGKeyboardModeOther) {
@@ -363,19 +353,159 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     UIView *oldBackdrop = [rootView viewWithTag:kWTLGBackdropViewTag];
     if (oldBackdrop) [oldBackdrop removeFromSuperview];
 
-    BOOL isDark = WTLGIsDarkAppearance(rootView);
     UIView *cur = panel;
     while (cur) {
-        if (!isDark && [NSStringFromClass([cur class]) isEqualToString:@"WBMainInputView"]) {
-            // 浅色模式给底板叠加极淡的 8% 冷蓝灰微调（中和系统底板暖灰，利用光学对比效应让白键更冷更白）
-            cur.backgroundColor = [UIColor colorWithRed:0.82 green:0.87 blue:0.97 alpha:0.08];
-            cur.layer.cornerRadius = 26.0;
-            cur.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-        } else {
-            cur.backgroundColor = [UIColor clearColor];
-        }
+        cur.backgroundColor = [UIColor clearColor];
         if (cur == rootView) break;
         cur = cur.superview;
+    }
+}
+
+#pragma mark - 26-Key Official Styling & Remove Comma Key
+
+- (nullable UIView *)findVisibleT26PanelInRootView:(UIView *)rootView {
+    return [self findVisiblePanelWithClassName:@"WBT26Panel" inView:rootView depth:0];
+}
+
+- (nullable UIView *)findVisiblePanelWithClassName:(NSString *)className inView:(UIView *)view depth:(NSInteger)depth {
+    if (!view || view.hidden || view.alpha < 0.05 || depth > 7) return nil;
+    if ([NSStringFromClass([view class]) isEqualToString:className] && !CGRectIsEmpty(view.bounds)) {
+        return view;
+    }
+    for (UIView *sub in view.subviews) {
+        UIView *found = [self findVisiblePanelWithClassName:className inView:sub depth:depth + 1];
+        if (found) return found;
+    }
+    return nil;
+}
+
+- (void)styleAndRemoveCommaInT26Panel:(UIView *)t26Panel {
+    BOOL isDark = WTLGIsDarkAppearance(t26Panel);
+    UIColor *crispTextColor = isDark ? [UIColor whiteColor] : [UIColor blackColor];
+    CGFloat t26Radius = 9.0;
+
+    UIView *commaKey = nil;
+    UIView *spaceKey = nil;
+    NSMutableArray<UIView *> *bottomRowKeys = [NSMutableArray array];
+    CGFloat maxRowY = 0.0;
+
+    for (UIView *sub in t26Panel.subviews) {
+        NSString *cls = NSStringFromClass([sub class]);
+        if (!([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"])) continue;
+
+        // 26 键统一采用更协调的 9.0pt 连续圆角（不破坏窄字母键比例）
+        sub.layer.cornerRadius = t26Radius;
+        sub.layer.cornerCurve = kCACornerCurveContinuous;
+        for (CALayer *sl in sub.layer.sublayers) {
+            if (sl.cornerRadius > 1.0) {
+                sl.cornerRadius = t26Radius;
+                sl.cornerCurve = kCACornerCurveContinuous;
+            }
+        }
+
+        // 同步回车键图标与清晰文字色
+        if ([cls isEqualToString:@"WBReturnKeyView"]) {
+            NSNumber *activeNum = objc_getAssociatedObject(sub, kWTLGReturnActiveAssocKey);
+            [self updateReturnIconForKeyView:sub isActiveBlue:activeNum.boolValue];
+        } else {
+            for (UIView *child in sub.subviews) {
+                if ([child isKindOfClass:[UILabel class]]) {
+                    UILabel *lbl = (UILabel *)child;
+                    if (lbl.font.pointSize > 12.5) {
+                        lbl.textColor = crispTextColor;
+                        lbl.shadowColor = nil;
+                        lbl.shadowOffset = CGSizeZero;
+                    }
+                }
+            }
+        }
+
+        NSString *name = WTLGNativeKeyName(sub);
+        if ([name isEqualToString:@","] || [name isEqualToString:@"，"] || [name isEqualToString:@"COMMA"]) {
+            commaKey = sub;
+        } else if ([name isEqualToString:@"SPACE"]) {
+            spaceKey = sub;
+        }
+        if (sub.frame.origin.y > maxRowY) {
+            maxRowY = sub.frame.origin.y;
+        }
+    }
+
+    // 隐藏 26 键底行的逗号键（KEY_,），并把空位无缝补给空格键（KEY_SPACE）
+    if (commaKey && spaceKey && maxRowY > 100.0) {
+        CGRect commaFrame = commaKey.frame;
+        CGRect spaceFrame = spaceKey.frame;
+        BOOL onBottomRow = (fabs(commaFrame.origin.y - maxRowY) < 12.0 && fabs(spaceFrame.origin.y - maxRowY) < 12.0);
+
+        if (onBottomRow && !CGRectIsEmpty(commaFrame) && !CGRectIsEmpty(spaceFrame)) {
+            commaKey.hidden = YES;
+            commaKey.userInteractionEnabled = NO;
+
+            // 收集底行中位于逗号和空格之间的可见按键（如 @ 键，若有）
+            for (UIView *sub in t26Panel.subviews) {
+                if (sub == commaKey || sub == spaceKey || sub.hidden || sub.alpha < 0.05) continue;
+                NSString *cls = NSStringFromClass([sub class]);
+                if (!([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"])) continue;
+                if (fabs(sub.frame.origin.y - maxRowY) < 12.0) {
+                    [bottomRowKeys addObject:sub];
+                }
+            }
+
+            CGFloat gap = 6.0;
+            if (CGRectGetMaxX(commaFrame) <= CGRectGetMinX(spaceFrame) + 2.0) {
+                // 逗号在空格左侧：把逗号和空格之间的按键（若有）向左顺移，空格向左拉宽补满
+                NSMutableArray<UIView *> *between = [NSMutableArray array];
+                for (UIView *k in bottomRowKeys) {
+                    if (k.frame.origin.x >= CGRectGetMaxX(commaFrame) - 2.0 &&
+                        CGRectGetMaxX(k.frame) <= CGRectGetMinX(spaceFrame) + 2.0) {
+                        [between addObject:k];
+                    }
+                }
+                [between sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+                    return a.frame.origin.x < b.frame.origin.x ? NSOrderedAscending : NSOrderedDescending;
+                }];
+
+                CGFloat cursorX = commaFrame.origin.x;
+                for (UIView *k in between) {
+                    CGRect kf = k.frame;
+                    if (fabs(kf.origin.x - cursorX) > 0.5) {
+                        kf.origin.x = cursorX;
+                        k.frame = kf;
+                    }
+                    cursorX = CGRectGetMaxX(kf) + gap;
+                }
+
+                CGFloat spaceRight = CGRectGetMaxX(spaceFrame);
+                CGFloat newSpaceW = spaceRight - cursorX;
+                if (newSpaceW > spaceFrame.size.width + 1.0) {
+                    spaceFrame.origin.x = cursorX;
+                    spaceFrame.size.width = newSpaceW;
+                    spaceKey.frame = spaceFrame;
+                }
+            } else if (CGRectGetMinX(commaFrame) >= CGRectGetMaxX(spaceFrame) - 2.0) {
+                // 逗号在空格右侧：空格向右拉宽补满
+                CGFloat newRight = CGRectGetMaxX(commaFrame);
+                CGFloat newSpaceW = newRight - spaceFrame.origin.x;
+                if (newSpaceW > spaceFrame.size.width + 1.0) {
+                    spaceFrame.size.width = newSpaceW;
+                    spaceKey.frame = spaceFrame;
+                }
+            }
+
+            // 居中空格键内部的文字与语音图标
+            CGFloat sw = spaceKey.bounds.size.width;
+            CGFloat sh = spaceKey.bounds.size.height;
+            for (UIView *child in spaceKey.subviews) {
+                if ([child isKindOfClass:[UILabel class]]) {
+                    CGRect lf = child.frame;
+                    lf.origin.x = 0.0;
+                    lf.size.width = sw;
+                    child.frame = lf;
+                } else if ([child isKindOfClass:[UIImageView class]]) {
+                    child.frame = CGRectMake(0.0, 0.0, sw, sh);
+                }
+            }
+        }
     }
 }
 
