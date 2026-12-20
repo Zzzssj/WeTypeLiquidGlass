@@ -492,9 +492,9 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         }
     }
 
-    // 26 键字母字号对齐苹果官方（小写 23.0pt Regular，大写 21.5pt Regular），并拉满整键框高保证 26 个字母基线 100% 齐平
+    // 26 键字母字号对齐苹果官方（小写 23.0pt Regular，大写 21.5pt Regular），小写额外上移 -3.5pt 对齐官方视觉正中
     UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 21.5 : 23.0) weight:UIFontWeightRegular];
-    CGFloat baselineOffsetY = shiftActive ? 0.0 : -1.5;
+    CGFloat baselineOffsetY = shiftActive ? 0.0 : -3.5;
     for (UIView *lKey in letterKeys) {
         for (UIView *child in lKey.subviews) {
             if ([child isKindOfClass:[UILabel class]]) {
