@@ -458,37 +458,42 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                 spaceKey = sub;
             } else if ([name isEqualToString:@"CHANGE"]) {
                 changeKey = sub;
-            } else if ([name isEqualToString:@"NEWLINE"]) {
-                newlineKey = sub;
             } else if ([name isEqualToString:@","] || [name isEqualToString:@"，"] || [name isEqualToString:@"COMMA"] ||
                        [name isEqualToString:@"EMOTION"] || [name isEqualToString:@"EMOJI"] ||
                        [name isEqualToString:@"T9_123"] || [name isEqualToString:@"AT"] ||
-                       [name isEqualToString:@"SWITCH"]) {
+                       [name isEqualToString:@"SWITCH"] || [name isEqualToString:@"NEWLINE"]) {
                 [keysToHide addObject:sub];
             }
         }
     }
 
-    // 1. 26 键字母默认改为小写 a-z（与图 1 苹果官方一致），按下 Shift 激活态时自动切大写 A-Z
+    // 1. 26 键字母默认改为小写 a-z，精准读取微信原生 shiftState（0=小写, 1=单次大写, 2=大写锁定）实时切换大小写
     BOOL shiftActive = NO;
-    if (shiftKey) {
-        if ([shiftKey isKindOfClass:[UIControl class]]) {
-            UIControl *ctrl = (UIControl *)shiftKey;
-            shiftActive = (ctrl.isSelected || ctrl.isHighlighted);
-        }
-        if (!shiftActive) {
-            SEL stateSel = NSSelectorFromString(@"keyState");
-            Method m = class_getInstanceMethod(object_getClass(shiftKey), stateSel);
-            if (m && method_getNumberOfArguments(m) == 2) {
-                char rt[4] = {0};
-                method_getReturnType(m, rt, sizeof(rt));
-                if (rt[0] == 'q' || rt[0] == 'Q' || rt[0] == 'i' || rt[0] == 'I') {
-                    NSInteger st = ((NSInteger (*)(id, SEL))method_getImplementation(m))(shiftKey, stateSel);
-                    if (st > 0) shiftActive = YES;
+    NSArray *shiftHolders = @[t26Panel ?: [NSNull null], shiftKey ?: [NSNull null], t26Panel.superview ?: [NSNull null]];
+    SEL shiftStateSel = NSSelectorFromString(@"shiftState");
+    for (id holder in shiftHolders) {
+        if (holder == [NSNull null]) continue;
+        Method m = class_getInstanceMethod(object_getClass(holder), shiftStateSel);
+        if (m && method_getNumberOfArguments(m) == 2) {
+            char rt[4] = {0};
+            method_getReturnType(m, rt, sizeof(rt));
+            if (rt[0] == 'q' || rt[0] == 'Q' || rt[0] == 'i' || rt[0] == 'I' || rt[0] == 'c' || rt[0] == 'B') {
+                NSInteger st = ((NSInteger (*)(id, SEL))method_getImplementation(m))(holder, shiftStateSel);
+                if (st > 0) {
+                    shiftActive = YES;
+                    break;
                 }
             }
         }
     }
+    if (!shiftActive && shiftKey) {
+        if ([shiftKey isKindOfClass:[UIControl class]] && ((UIControl *)shiftKey).isSelected) {
+            shiftActive = YES;
+        }
+    }
+
+    // 26 键字母字号对齐苹果官方（小写 23.5pt Regular，大写 22.0pt Regular）
+    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 22.0 : 23.5) weight:UIFontWeightRegular];
     for (UIView *lKey in letterKeys) {
         for (UIView *child in lKey.subviews) {
             if ([child isKindOfClass:[UILabel class]]) {
@@ -499,6 +504,9 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                         NSString *target = shiftActive ? [lbl.text uppercaseString] : [lbl.text lowercaseString];
                         if (![lbl.text isEqualToString:target]) {
                             lbl.text = target;
+                        }
+                        if (![lbl.font isEqual:t26LetterFont]) {
+                            lbl.font = t26LetterFont;
                         }
                     }
                 }

@@ -28,6 +28,7 @@ static void (*gOrigCandidateUpdateBg)(id, SEL) = NULL;
 static UIButton *(*gOrigFactoryLogoButton)(id, SEL) = NULL;
 static void (*gOrigMainInputLayout)(id, SEL) = NULL;
 static void (*gOrigToolbarAppearance)(id, SEL) = NULL;
+static void (*gOrigT26SetShiftState)(id, SEL, NSInteger) = NULL;
 
 #pragma mark - Helpers
 
@@ -277,6 +278,15 @@ static void WTLG_ToolbarAppearance(UIView *self, SEL _cmd) {
     [[WTLGStyler sharedStyler] recolorWeChatGreenToAppleBlueInView:self];
 }
 
+static void WTLG_T26SetShiftState(id self, SEL _cmd, NSInteger state) {
+    if (gOrigT26SetShiftState) {
+        gOrigT26SetShiftState(self, _cmd, state);
+    }
+    if (gWTLGActiveKeyboardRootView) {
+        [[WTLGStyler sharedStyler] scheduleStylePassForRootView:gWTLGActiveKeyboardRootView];
+    }
+}
+
 #pragma mark - UIInputViewController Lifecycle Hooks
 
 @implementation UIInputViewController (WTLGHooks)
@@ -362,6 +372,11 @@ static void WTLGInstallWeTypeNativeHooks(void) {
     Class toolbarCls = NSClassFromString(@"WBFunctionToolBar");
     if (toolbarCls) {
         gOrigToolbarAppearance = (void (*)(id, SEL))WTLGReplaceMethod(toolbarCls, NSSelectorFromString(@"updateButtonsAppearance"), (IMP)WTLG_ToolbarAppearance);
+    }
+
+    Class t26Cls = NSClassFromString(@"WBT26Panel");
+    if (t26Cls) {
+        gOrigT26SetShiftState = (void (*)(id, SEL, NSInteger))WTLGReplaceMethod(t26Cls, NSSelectorFromString(@"setShiftState:"), (IMP)WTLG_T26SetShiftState);
     }
 }
 
