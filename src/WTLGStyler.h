@@ -32,6 +32,9 @@ void WTLGSetActiveInputViewController(UIInputViewController * _Nullable vc);
 /// 对键盘根视图执行：原生玻璃底板透出 + 5 列均分 + 键帽字号微调 + 回车图标 + 绿转蓝
 - (void)applyStyleToRootView:(UIView *)rootView;
 
+/// 调参面板滑块拖动时立即强制刷新所有按键颜色、圆角与字号
+- (void)forceRefreshAllKeysInRootView:(UIView *)rootView;
+
 /// 为单个按键安装或同步 iOS 27 原生 UIGlassEffect 液态玻璃底层（蓝色强调键自动隐藏以保持纯蓝高对比度）
 - (void)syncNativeGlassForKeyView:(UIView *)keyView isAccentBlue:(BOOL)isAccentBlue isHighlighted:(BOOL)isHighlighted;
 

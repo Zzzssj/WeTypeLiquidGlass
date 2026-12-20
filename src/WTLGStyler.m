@@ -1,6 +1,7 @@
 #import "WTLGStyler.h"
 #import "WTLGKeyboardClassifier.h"
 #import "WTLGReturnIcons.h"
+#import "WTLGSettingsPanel.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -14,6 +15,7 @@ static const void *kWTLGOrigFontSizeAssocKey    = &kWTLGOrigFontSizeAssocKey;
 static const void *kWTLGReturnTitleAssocKey     = &kWTLGReturnTitleAssocKey;
 static const void *kWTLGReturnActiveAssocKey    = &kWTLGReturnActiveAssocKey;
 static const void *kWTLGLogoOrigImageAssocKey   = &kWTLGLogoOrigImageAssocKey;
+static const void *kWTLGLogoLongPressAssocKey   = &kWTLGLogoLongPressAssocKey;
 
 BOOL WTLGHasNativeGlassEffect(void) {
     // 独立进程 Keyboard Extension 无法跨进程 plusL 采样宿主像素，直接由原生 WBKeyView 绘制纯净亮雪白
@@ -338,14 +340,37 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             }
         }
 
-        [self applyEqualFiveColumnFrameToKeyView:keyView panelWidth:panelW isDark:isDark];
+        // 5 列精确均分（可由调参面板开关控制，仅调整 X 轴，Y 轴高度完全保留）
+        if ([WTLGConfig sharedConfig].enableT9EqualFiveColumns) {
+            [self applyEqualFiveColumnFrameToKeyView:keyView panelWidth:panelW isDark:isDark];
+        }
 
+        // 键帽字号微缩（不影响回车键图标）
         if ([NSStringFromClass([keyView class]) isEqualToString:@"WBReturnKeyView"]) {
             NSNumber *activeNum = objc_getAssociatedObject(keyView, kWTLGReturnActiveAssocKey);
             [self updateReturnIconForKeyView:keyView isActiveBlue:activeNum.boolValue];
         } else {
             [self applyCompactKeycapFontToKeyView:keyView];
         }
+    }
+}
+
+- (void)forceRefreshAllKeysInRootView:(UIView *)rootView {
+    if (!rootView) return;
+    [self refreshKeyViewsRecursive:rootView depth:0];
+    [self applyStyleToRootView:rootView];
+}
+
+- (void)refreshKeyViewsRecursive:(UIView *)view depth:(NSInteger)depth {
+    if (!view || depth > 8 || view.tag == kWTLGSettingsPanelTag) return;
+    NSString *cls = NSStringFromClass([view class]);
+    if ([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"]) {
+        [view setNeedsLayout];
+        [view layoutIfNeeded];
+        [view setNeedsDisplay];
+    }
+    for (UIView *sub in view.subviews) {
+        [self refreshKeyViewsRecursive:sub depth:depth + 1];
     }
 }
 
@@ -380,9 +405,10 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 }
 
 - (void)styleAndRemoveCommaInT26Panel:(UIView *)t26Panel {
+    WTLGConfig *cfg = [WTLGConfig sharedConfig];
     BOOL isDark = WTLGIsDarkAppearance(t26Panel);
     UIColor *crispTextColor = isDark ? [UIColor whiteColor] : [UIColor blackColor];
-    CGFloat t26Radius = 9.0;
+    CGFloat t26Radius = cfg.t26KeyCornerRadius;
     CGFloat panelW = t26Panel.bounds.size.width;
     CGFloat scale = UIScreen.mainScreen.scale;
 
@@ -492,16 +518,22 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         }
     }
 
-    // 26 键字母字号加大至 25.0pt Regular（大写 23.0pt），并用 CGAffineTransform 锁死完全居中（彻底防止 Auto Layout 把字压回下方）
-    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 23.0 : 25.0) weight:UIFontWeightRegular];
+    // 26 键字母字号、粗细、垂直居中均由 WTLGConfig 实时驱动，并关闭 clipsToBounds 彻底消除 y/g 下伸部裁切
+    BOOL useLower = (cfg.enableT26Lowercase && !shiftActive);
+    UIFontWeight weight = [cfg uiFontWeightForT26];
+    CGFloat fontSize = useLower ? cfg.t26LetterFontSize : MAX(17.0, cfg.t26LetterFontSize - 1.5);
+    UIFont *t26LetterFont = [UIFont systemFontOfSize:fontSize weight:weight];
+    CGFloat offsetY = useLower ? cfg.t26LowercaseOffsetY : 0.0;
+
     for (UIView *lKey in letterKeys) {
+        lKey.clipsToBounds = NO;
         for (UIView *child in lKey.subviews) {
             if ([child isKindOfClass:[UILabel class]]) {
                 UILabel *lbl = (UILabel *)child;
                 if (lbl.text.length == 1) {
                     unichar c = [lbl.text characterAtIndex:0];
                     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
-                        NSString *target = shiftActive ? [lbl.text uppercaseString] : [lbl.text lowercaseString];
+                        NSString *target = useLower ? [lbl.text lowercaseString] : [lbl.text uppercaseString];
                         if (![lbl.text isEqualToString:target]) {
                             lbl.text = target;
                         }
@@ -510,17 +542,18 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                         }
                         lbl.textAlignment = NSTextAlignmentCenter;
                         lbl.baselineAdjustment = UIBaselineAdjustmentAlignCenters;
+                        // 关闭裁切，彻底避免 y / g / p / q / j 底部被切掉
+                        lbl.clipsToBounds = NO;
+                        lbl.layer.masksToBounds = NO;
 
-                        // 先归零 transform 再测真实居中偏差，然后用 transform 精确补偿到按键几何正中 + 小写光学微调
                         lbl.transform = CGAffineTransformIdentity;
                         if (lbl.translatesAutoresizingMaskIntoConstraints) {
                             lbl.frame = lKey.bounds;
-                            CGFloat optY = shiftActive ? 0.0 : -2.5;
-                            lbl.transform = CGAffineTransformMakeTranslation(0.0, optY);
+                            lbl.transform = CGAffineTransformMakeTranslation(0.0, offsetY);
                         } else {
                             CGFloat keyMidY = CGRectGetMidY(lKey.bounds);
                             CGFloat lblMidY = CGRectGetMidY(lbl.frame);
-                            CGFloat deltaY = (keyMidY - lblMidY) + (shiftActive ? 0.0 : -2.5);
+                            CGFloat deltaY = (keyMidY - lblMidY) + offsetY;
                             lbl.transform = CGAffineTransformMakeTranslation(0.0, deltaY);
                         }
                     }
@@ -529,8 +562,15 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         }
     }
 
-    // 2. 重排 26 键与数字/符号页底行：隐藏表情/逗号/1234/换行，左右功能键统一调大至 24.8% 对齐官方，空格居中补满
+    // 2. 重排 26 键与数字/符号页底行（受开关控制，左右键宽度比例由 cfg.t26SideKeyRatio 实时驱动）
     if (panelW > 200.0 && leftMainKey && spaceKey && returnKey) {
+        if (!cfg.enableT26CleanBottomRow) {
+            for (UIView *hk in keysToHide) {
+                hk.hidden = NO;
+                hk.userInteractionEnabled = YES;
+            }
+            return;
+        }
         for (UIView *hk in keysToHide) {
             hk.hidden = YES;
             hk.userInteractionEnabled = NO;
@@ -538,8 +578,7 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
 
         CGFloat margin = 5.0;
         CGFloat gap = 6.0;
-        // 对齐官方图 2 比例：左右键（123/← 与 回车）严格等宽且更舒展（约 24.8%，420pt 屏下约 100pt）
-        CGFloat sideW = round(((panelW - margin * 2.0 - gap * 2.0) * 0.248) * scale) / scale;
+        CGFloat sideW = round(((panelW - margin * 2.0 - gap * 2.0) * cfg.t26SideKeyRatio) * scale) / scale;
 
         CGRect lf = leftMainKey.frame;
         lf.origin.x = margin;
@@ -771,7 +810,7 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     objc_setAssociatedObject(returnKeyView, kWTLGReturnActiveAssocKey, @(isActiveBlue), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     NSString *title = [self currentReturnTitleForKeyView:returnKeyView];
-    UIImage *icon = WTLGReturnIconForTitle(title);
+    UIImage *icon = [WTLGConfig sharedConfig].enableReturnIcons ? WTLGReturnIconForTitle(title) : nil;
 
     UIImageView *iconView = (UIImageView *)[returnKeyView viewWithTag:kWTLGReturnIconTag];
     if (!icon) {
@@ -893,6 +932,34 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         [logoButton setImage:recolored forState:UIControlStateNormal];
         [logoButton setImage:recolored forState:UIControlStateHighlighted];
     }
+
+    // 给左上角蓝色 Logo 挂载 0.6s 长按手势，一键呼出键盘内实时调参面板
+    if (![objc_getAssociatedObject(logoButton, kWTLGLogoLongPressAssocKey) boolValue]) {
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLogoLongPress:)];
+        lp.minimumPressDuration = 0.6;
+        [logoButton addGestureRecognizer:lp];
+        objc_setAssociatedObject(logoButton, kWTLGLogoLongPressAssocKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+- (void)handleLogoLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIView *root = gWTLGActiveInputVC.view;
+    if (!root) {
+        UIView *cur = gesture.view;
+        while (cur.superview && ![NSStringFromClass([cur class]) isEqualToString:@"UIInputView"]) {
+            cur = cur.superview;
+        }
+        root = cur;
+    }
+    if (!root) return;
+    __weak UIView *weakRoot = root;
+    [WTLGSettingsPanel toggleInRootView:root onChanged:^{
+        UIView *strongRoot = weakRoot;
+        if (strongRoot) {
+            [[WTLGStyler sharedStyler] forceRefreshAllKeysInRootView:strongRoot];
+        }
+    }];
 }
 
 - (void)recolorWeChatGreenToAppleBlueInView:(UIView *)rootView {

@@ -6,6 +6,7 @@ SRCS = \
 	src/WTLGConfig.m \
 	src/WTLGKeyboardClassifier.m \
 	src/WTLGReturnIcons.m \
+	src/WTLGSettingsPanel.m \
 	src/WTLGStyler.m \
 	src/WTLGInspector.m \
 	src/WTLGAppGroupFix.m \

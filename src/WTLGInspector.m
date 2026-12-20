@@ -2,6 +2,7 @@
 #import "WTLGConfig.h"
 #import "WTLGKeyboardClassifier.h"
 #import "WTLGStyler.h"
+#import "WTLGSettingsPanel.h"
 #import <objc/runtime.h>
 #import <os/log.h>
 
@@ -31,7 +32,28 @@ static const NSInteger kWTLGToastViewTag = 0x57544C03;
     tap.delaysTouchesEnded = NO;
     [rootView addGestureRecognizer:tap];
 
+    // 备用入口：三指双击也可呼出实时调参面板
+    UITapGestureRecognizer *settingsTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSettingsGesture:)];
+    settingsTap.numberOfTouchesRequired = 3;
+    settingsTap.numberOfTapsRequired = 2;
+    settingsTap.cancelsTouchesInView = NO;
+    settingsTap.delaysTouchesBegan = NO;
+    settingsTap.delaysTouchesEnded = NO;
+    [rootView addGestureRecognizer:settingsTap];
+
     objc_setAssociatedObject(rootView, kWTLGInspectorAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void)handleSettingsGesture:(UITapGestureRecognizer *)gesture {
+    UIView *rootView = gesture.view;
+    if (!rootView) return;
+    __weak UIView *weakRoot = rootView;
+    [WTLGSettingsPanel toggleInRootView:rootView onChanged:^{
+        UIView *strongRoot = weakRoot;
+        if (strongRoot) {
+            [[WTLGStyler sharedStyler] forceRefreshAllKeysInRootView:strongRoot];
+        }
+    }];
 }
 
 - (void)handleInspectorGesture:(UITapGestureRecognizer *)gesture {
