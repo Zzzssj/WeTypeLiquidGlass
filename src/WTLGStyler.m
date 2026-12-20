@@ -383,17 +383,32 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
     BOOL isDark = WTLGIsDarkAppearance(t26Panel);
     UIColor *crispTextColor = isDark ? [UIColor whiteColor] : [UIColor blackColor];
     CGFloat t26Radius = 9.0;
+    CGFloat panelW = t26Panel.bounds.size.width;
+    CGFloat scale = UIScreen.mainScreen.scale;
 
-    UIView *commaKey = nil;
-    UIView *spaceKey = nil;
-    NSMutableArray<UIView *> *bottomRowKeys = [NSMutableArray array];
+    UIView *shiftKey = nil;
+    UIView *leftMainKey = nil;   // KEY_123 (字母页) 或 KEY_BACK (数字/符号页)
+    UIView *spaceKey = nil;      // KEY_SPACE
+    UIView *returnKey = nil;     // WBReturnKeyView / KEY_RETURN / KEY_ENTER
+    UIView *changeKey = nil;     // KEY_CHANGE (中/英)
+    UIView *newlineKey = nil;    // KEY_NEWLINE (换行)
+    NSMutableArray<UIView *> *keysToHide = [NSMutableArray array];
+    NSMutableArray<UIView *> *letterKeys = [NSMutableArray array];
+
     CGFloat maxRowY = 0.0;
+    for (UIView *sub in t26Panel.subviews) {
+        NSString *cls = NSStringFromClass([sub class]);
+        if (!([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"])) continue;
+        if (sub.frame.origin.y > maxRowY) {
+            maxRowY = sub.frame.origin.y;
+        }
+    }
 
     for (UIView *sub in t26Panel.subviews) {
         NSString *cls = NSStringFromClass([sub class]);
         if (!([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"])) continue;
 
-        // 26 键统一采用更协调的 9.0pt 连续圆角（不破坏窄字母键比例）
+        // 26 键统一采用 9.0pt 连续圆角
         sub.layer.cornerRadius = t26Radius;
         sub.layer.cornerCurve = kCACornerCurveContinuous;
         for (CALayer *sl in sub.layer.sublayers) {
@@ -403,8 +418,16 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             }
         }
 
+        NSString *name = WTLGNativeKeyName(sub) ?: @"";
+        BOOL onBottomRow = (maxRowY > 100.0 && fabs(sub.frame.origin.y - maxRowY) < 12.0);
+
+        if ([name isEqualToString:@"SHIFT"]) {
+            shiftKey = sub;
+        }
+
         // 同步回车键图标与清晰文字色
-        if ([cls isEqualToString:@"WBReturnKeyView"]) {
+        if ([cls isEqualToString:@"WBReturnKeyView"] || [name isEqualToString:@"RETURN"] || [name isEqualToString:@"ENTER"]) {
+            if (onBottomRow) returnKey = sub;
             NSNumber *activeNum = objc_getAssociatedObject(sub, kWTLGReturnActiveAssocKey);
             [self updateReturnIconForKeyView:sub isActiveBlue:activeNum.boolValue];
         } else {
@@ -420,91 +443,135 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
             }
         }
 
-        NSString *name = WTLGNativeKeyName(sub);
-        if ([name isEqualToString:@","] || [name isEqualToString:@"，"] || [name isEqualToString:@"COMMA"]) {
-            commaKey = sub;
-        } else if ([name isEqualToString:@"SPACE"]) {
-            spaceKey = sub;
+        // 收集 26 个字母键（单字母 A-Z）以便统一转小写
+        if (name.length == 1) {
+            unichar c = [name characterAtIndex:0];
+            if (c >= 'A' && c <= 'Z') {
+                [letterKeys addObject:sub];
+            }
         }
-        if (sub.frame.origin.y > maxRowY) {
-            maxRowY = sub.frame.origin.y;
+
+        if (onBottomRow) {
+            if ([name isEqualToString:@"123"] || [name isEqualToString:@"BACK"]) {
+                leftMainKey = sub;
+            } else if ([name isEqualToString:@"SPACE"]) {
+                spaceKey = sub;
+            } else if ([name isEqualToString:@"CHANGE"]) {
+                changeKey = sub;
+            } else if ([name isEqualToString:@"NEWLINE"]) {
+                newlineKey = sub;
+            } else if ([name isEqualToString:@","] || [name isEqualToString:@"，"] || [name isEqualToString:@"COMMA"] ||
+                       [name isEqualToString:@"EMOTION"] || [name isEqualToString:@"EMOJI"] ||
+                       [name isEqualToString:@"T9_123"] || [name isEqualToString:@"AT"] ||
+                       [name isEqualToString:@"SWITCH"]) {
+                [keysToHide addObject:sub];
+            }
         }
     }
 
-    // 隐藏 26 键底行的逗号键（KEY_,），并把空位无缝补给空格键（KEY_SPACE）
-    if (commaKey && spaceKey && maxRowY > 100.0) {
-        CGRect commaFrame = commaKey.frame;
-        CGRect spaceFrame = spaceKey.frame;
-        BOOL onBottomRow = (fabs(commaFrame.origin.y - maxRowY) < 12.0 && fabs(spaceFrame.origin.y - maxRowY) < 12.0);
-
-        if (onBottomRow && !CGRectIsEmpty(commaFrame) && !CGRectIsEmpty(spaceFrame)) {
-            commaKey.hidden = YES;
-            commaKey.userInteractionEnabled = NO;
-
-            // 收集底行中位于逗号和空格之间的可见按键（如 @ 键，若有）
-            for (UIView *sub in t26Panel.subviews) {
-                if (sub == commaKey || sub == spaceKey || sub.hidden || sub.alpha < 0.05) continue;
-                NSString *cls = NSStringFromClass([sub class]);
-                if (!([cls hasPrefix:@"WB"] && [cls hasSuffix:@"KeyView"])) continue;
-                if (fabs(sub.frame.origin.y - maxRowY) < 12.0) {
-                    [bottomRowKeys addObject:sub];
+    // 1. 26 键字母默认改为小写 a-z（与图 1 苹果官方一致），按下 Shift 激活态时自动切大写 A-Z
+    BOOL shiftActive = NO;
+    if (shiftKey) {
+        if ([shiftKey isKindOfClass:[UIControl class]]) {
+            UIControl *ctrl = (UIControl *)shiftKey;
+            shiftActive = (ctrl.isSelected || ctrl.isHighlighted);
+        }
+        if (!shiftActive) {
+            SEL stateSel = NSSelectorFromString(@"keyState");
+            Method m = class_getInstanceMethod(object_getClass(shiftKey), stateSel);
+            if (m && method_getNumberOfArguments(m) == 2) {
+                char rt[4] = {0};
+                method_getReturnType(m, rt, sizeof(rt));
+                if (rt[0] == 'q' || rt[0] == 'Q' || rt[0] == 'i' || rt[0] == 'I') {
+                    NSInteger st = ((NSInteger (*)(id, SEL))method_getImplementation(m))(shiftKey, stateSel);
+                    if (st > 0) shiftActive = YES;
                 }
             }
-
-            CGFloat gap = 6.0;
-            if (CGRectGetMaxX(commaFrame) <= CGRectGetMinX(spaceFrame) + 2.0) {
-                // 逗号在空格左侧：把逗号和空格之间的按键（若有）向左顺移，空格向左拉宽补满
-                NSMutableArray<UIView *> *between = [NSMutableArray array];
-                for (UIView *k in bottomRowKeys) {
-                    if (k.frame.origin.x >= CGRectGetMaxX(commaFrame) - 2.0 &&
-                        CGRectGetMaxX(k.frame) <= CGRectGetMinX(spaceFrame) + 2.0) {
-                        [between addObject:k];
+        }
+    }
+    for (UIView *lKey in letterKeys) {
+        for (UIView *child in lKey.subviews) {
+            if ([child isKindOfClass:[UILabel class]]) {
+                UILabel *lbl = (UILabel *)child;
+                if (lbl.text.length == 1) {
+                    unichar c = [lbl.text characterAtIndex:0];
+                    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                        NSString *target = shiftActive ? [lbl.text uppercaseString] : [lbl.text lowercaseString];
+                        if (![lbl.text isEqualToString:target]) {
+                            lbl.text = target;
+                        }
                     }
                 }
-                [between sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
-                    return a.frame.origin.x < b.frame.origin.x ? NSOrderedAscending : NSOrderedDescending;
-                }];
-
-                CGFloat cursorX = commaFrame.origin.x;
-                for (UIView *k in between) {
-                    CGRect kf = k.frame;
-                    if (fabs(kf.origin.x - cursorX) > 0.5) {
-                        kf.origin.x = cursorX;
-                        k.frame = kf;
-                    }
-                    cursorX = CGRectGetMaxX(kf) + gap;
-                }
-
-                CGFloat spaceRight = CGRectGetMaxX(spaceFrame);
-                CGFloat newSpaceW = spaceRight - cursorX;
-                if (newSpaceW > spaceFrame.size.width + 1.0) {
-                    spaceFrame.origin.x = cursorX;
-                    spaceFrame.size.width = newSpaceW;
-                    spaceKey.frame = spaceFrame;
-                }
-            } else if (CGRectGetMinX(commaFrame) >= CGRectGetMaxX(spaceFrame) - 2.0) {
-                // 逗号在空格右侧：空格向右拉宽补满
-                CGFloat newRight = CGRectGetMaxX(commaFrame);
-                CGFloat newSpaceW = newRight - spaceFrame.origin.x;
-                if (newSpaceW > spaceFrame.size.width + 1.0) {
-                    spaceFrame.size.width = newSpaceW;
-                    spaceKey.frame = spaceFrame;
-                }
             }
+        }
+    }
 
-            // 居中空格键内部的文字与语音图标
-            CGFloat sw = spaceKey.bounds.size.width;
-            CGFloat sh = spaceKey.bounds.size.height;
-            for (UIView *child in spaceKey.subviews) {
-                if ([child isKindOfClass:[UILabel class]]) {
-                    CGRect lf = child.frame;
-                    lf.origin.x = 0.0;
-                    lf.size.width = sw;
-                    child.frame = lf;
-                } else if ([child isKindOfClass:[UIImageView class]]) {
-                    child.frame = CGRectMake(0.0, 0.0, sw, sh);
-                }
-            }
+    // 2. 重排 26 键与数字/符号页底行：隐藏表情/逗号/1234，左右功能键严格等宽对称，空格无缝拉宽对齐官方
+    if (panelW > 200.0 && leftMainKey && spaceKey && returnKey) {
+        for (UIView *hk in keysToHide) {
+            hk.hidden = YES;
+            hk.userInteractionEnabled = NO;
+        }
+
+        CGFloat margin = 5.0;
+        CGFloat gap = 6.0;
+        // 苹果官方 26 键底行比例：左右按键严格等宽（约 23.5%），中间全部给空格（约 51%）
+        CGFloat sideW = round(((panelW - margin * 2.0 - gap * 2.0) * 0.235) * scale) / scale;
+
+        CGRect lf = leftMainKey.frame;
+        lf.origin.x = margin;
+        lf.size.width = sideW;
+        leftMainKey.frame = lf;
+        [self recenterKeySubviews:leftMainKey];
+
+        CGRect rf = returnKey.frame;
+        rf.origin.x = round((panelW - margin - sideW) * scale) / scale;
+        rf.size.width = sideW;
+        returnKey.frame = rf;
+        [self recenterKeySubviews:returnKey];
+        if ([NSStringFromClass([returnKey class]) isEqualToString:@"WBReturnKeyView"]) {
+            NSNumber *activeNum = objc_getAssociatedObject(returnKey, kWTLGReturnActiveAssocKey);
+            [self updateReturnIconForKeyView:returnKey isActiveBlue:activeNum.boolValue];
+        }
+
+        CGFloat spaceLeft = CGRectGetMaxX(lf) + gap;
+        CGFloat spaceRight = rf.origin.x - gap;
+
+        // 若有可见的「换行」或「中/英」键，整齐紧贴在回车键左侧，剩余全部宽度给空格键
+        UIView *rightAuxKey = (newlineKey && !newlineKey.hidden && newlineKey.alpha > 0.05)
+            ? newlineKey
+            : ((changeKey && !changeKey.hidden && changeKey.alpha > 0.05) ? changeKey : nil);
+
+        if (rightAuxKey) {
+            CGFloat auxW = round(MIN(56.0, MAX(44.0, rightAuxKey.frame.size.width)) * scale) / scale;
+            CGRect af = rightAuxKey.frame;
+            af.origin.x = round((spaceRight - auxW) * scale) / scale;
+            af.size.width = auxW;
+            rightAuxKey.frame = af;
+            [self recenterKeySubviews:rightAuxKey];
+            spaceRight = af.origin.x - gap;
+        }
+
+        CGRect sf = spaceKey.frame;
+        sf.origin.x = round(spaceLeft * scale) / scale;
+        sf.size.width = round(MAX(60.0, spaceRight - spaceLeft) * scale) / scale;
+        spaceKey.frame = sf;
+        [self recenterKeySubviews:spaceKey];
+    }
+}
+
+- (void)recenterKeySubviews:(UIView *)keyView {
+    CGFloat w = keyView.bounds.size.width;
+    CGFloat h = keyView.bounds.size.height;
+    for (UIView *child in keyView.subviews) {
+        if (child.tag == kWTLGReturnIconTag || child.tag == kWTLGKeyGlassTag) continue;
+        if ([child isKindOfClass:[UILabel class]]) {
+            CGRect lf = child.frame;
+            lf.origin.x = 0.0;
+            lf.size.width = w;
+            child.frame = lf;
+        } else if ([child isKindOfClass:[UIImageView class]]) {
+            child.frame = CGRectMake(0.0, 0.0, w, h);
         }
     }
 }
