@@ -492,9 +492,8 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
         }
     }
 
-    // 26 键字母字号对齐苹果官方（小写 23.0pt Regular，大写 21.5pt Regular），小写上移 -5.5pt 对齐官方视觉正中
-    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 21.5 : 23.0) weight:UIFontWeightRegular];
-    CGFloat baselineOffsetY = shiftActive ? -1.0 : -5.5;
+    // 26 键字母字号加大至 25.0pt Regular（大写 23.0pt），并用 CGAffineTransform 锁死完全居中（彻底防止 Auto Layout 把字压回下方）
+    UIFont *t26LetterFont = [UIFont systemFontOfSize:(shiftActive ? 23.0 : 25.0) weight:UIFontWeightRegular];
     for (UIView *lKey in letterKeys) {
         for (UIView *child in lKey.subviews) {
             if ([child isKindOfClass:[UILabel class]]) {
@@ -510,7 +509,20 @@ static UIImage *WTLGRecolorGreenPixelsToAppleBlue(UIImage *source, BOOL isDark) 
                             lbl.font = t26LetterFont;
                         }
                         lbl.textAlignment = NSTextAlignmentCenter;
-                        lbl.frame = CGRectMake(0.0, baselineOffsetY, lKey.bounds.size.width, lKey.bounds.size.height);
+                        lbl.baselineAdjustment = UIBaselineAdjustmentAlignCenters;
+
+                        // 先归零 transform 再测真实居中偏差，然后用 transform 精确补偿到按键几何正中 + 小写光学微调
+                        lbl.transform = CGAffineTransformIdentity;
+                        if (lbl.translatesAutoresizingMaskIntoConstraints) {
+                            lbl.frame = lKey.bounds;
+                            CGFloat optY = shiftActive ? 0.0 : -2.5;
+                            lbl.transform = CGAffineTransformMakeTranslation(0.0, optY);
+                        } else {
+                            CGFloat keyMidY = CGRectGetMidY(lKey.bounds);
+                            CGFloat lblMidY = CGRectGetMidY(lbl.frame);
+                            CGFloat deltaY = (keyMidY - lblMidY) + (shiftActive ? 0.0 : -2.5);
+                            lbl.transform = CGAffineTransformMakeTranslation(0.0, deltaY);
+                        }
                     }
                 }
             }
