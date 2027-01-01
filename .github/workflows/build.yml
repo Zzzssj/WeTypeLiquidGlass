@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-ios-dylib:
-    runs-on: macos-latest
+    runs-on: macos-14
 
     steps:
       - name: Checkout source
