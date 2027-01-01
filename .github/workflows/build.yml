@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ios-dylib:
     runs-on: macos-15
@@ -18,7 +21,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Build arm64 dylib (Zero external dependencies)
+      - name: Build arm64 dylibs (Zero external dependencies)
         run: |
           make clean
           make all
@@ -30,3 +33,22 @@ jobs:
           name: WeTypeLiquidGlass-arm64-dylib
           path: build/WeTypeLiquidGlass.dylib
           retention-days: 30
+
+      - name: Upload WeTypeBetterAddon.dylib Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeTypeBetterAddon-arm64-dylib
+          path: build/WeTypeBetterAddon.dylib
+          retention-days: 30
+
+      - name: Publish dist/WeTypeBetterAddon.dylib
+        run: |
+          mkdir -p dist
+          cp build/WeTypeBetterAddon.dylib dist/WeTypeBetterAddon.dylib
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dist/WeTypeBetterAddon.dylib
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: publish compiled WeTypeBetterAddon.dylib [skip ci]"
+            git push origin HEAD:main
+          fi
