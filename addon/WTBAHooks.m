@@ -88,6 +88,55 @@ static UIImage *WTBAReturnIconForTitle(NSString *title) {
     return nil;
 }
 
+static BOOL gWTBAHasText = NO;
+
+static BOOL WTBAIsAccentColor(UIColor *bg, UITraitCollection *traits) {
+    if (!bg) return NO;
+    UIColor *resolved = [bg resolvedColorWithTraitCollection:traits];
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if ([resolved getRed:&r green:&g blue:&b alpha:&a]) {
+        return (a > 0.45) && ((b - r > 0.25) || (g - r > 0.25));
+    }
+    return NO;
+}
+
+static NSString *WTBAReturnTitleForKey(UIView *returnKey) {
+    if (!returnKey) return nil;
+    SEL textSel = NSSelectorFromString(@"mainTextForCurrentState");
+    if ([returnKey respondsToSelector:textSel]) {
+        id val = ((id (*)(id, SEL))objc_msgSend)(returnKey, textSel);
+        if ([val isKindOfClass:[NSString class]] && ((NSString *)val).length > 0) {
+            return (NSString *)val;
+        }
+    }
+    for (UIView *sub in returnKey.subviews) {
+        if ([sub isKindOfClass:[UILabel class]]) {
+            NSString *txt = ((UILabel *)sub).text;
+            if (txt.length > 0) return txt;
+        }
+    }
+    return nil;
+}
+
+static BOOL WTBAIsActionReturnTitle(NSString *title) {
+    if (title.length == 0) return NO;
+    NSString *t = [title stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    // Plain newline/return is always enabled; action keys (Search/Go/Send/Join/Route/Next/Continue/Confirm/Done) show disabled grey when empty
+    if ([t isEqualToString:@"换行"] || [t isEqualToString:@"換行"] ||
+        [t caseInsensitiveCompare:@"Return"] == NSOrderedSame || [t isEqualToString:@"↵"]) {
+        return NO;
+    }
+    return YES;
+}
+
+static BOOL WTBAIsReturnEmptyDisabled(UIView *returnKey, UIColor *origBg) {
+    if (!returnKey) return NO;
+    if (WTBAIsAccentColor(origBg, returnKey.traitCollection)) return NO;
+    if (gWTBAHasText) return NO;
+    NSString *title = WTBAReturnTitleForKey(returnKey);
+    return WTBAIsActionReturnTitle(title);
+}
+
 static UIColor *WTBAReturnIconTintForKey(UIView *returnKey) {
     BOOL isDark = (returnKey.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
     UIColor *bg = nil;
@@ -103,11 +152,15 @@ static UIColor *WTBAReturnIconTintForKey(UIView *returnKey) {
         bg = [UIColor colorWithCGColor:returnKey.layer.backgroundColor];
     }
 
+    // 2. If action return key is empty/disabled -> Apple official muted grey glyph!
+    if (WTBAIsReturnEmptyDisabled(returnKey, bg)) {
+        return isDark ? [UIColor colorWithWhite:1.0 alpha:0.38] : [UIColor colorWithWhite:0.0 alpha:0.36];
+    }
+
     if (bg) {
         UIColor *resolved = [bg resolvedColorWithTraitCollection:returnKey.traitCollection];
         CGFloat r = 0, g = 0, b = 0, a = 0;
         if ([resolved getRed:&r green:&g blue:&b alpha:&a]) {
-            // Saturated blue/green accent key OR dark key -> pure white icon
             BOOL isAccent = (a > 0.45) && ((b - r > 0.25) || (g - r > 0.25));
             CGFloat lum = a * (0.299 * r + 0.587 * g + 0.114 * b) + (1.0 - a) * (isDark ? 0.12 : 0.90);
             if (isAccent || lum < 0.58) {
@@ -349,9 +402,78 @@ static void WTBAApplyFiveEqualColumns(UIView *panel) {
 static void (*orig_WBKeyView_layoutSubviews)(id, SEL) = NULL;
 static void (*orig_WBKeyView_setHighlighted)(id, SEL, BOOL) = NULL;
 static void (*orig_WBReturnKeyView_updateReturnStyle)(id, SEL) = NULL;
+static UIColor *(*orig_WBReturnKeyView_backgroundColor)(id, SEL) = NULL;
 static CGFloat (*orig_WBKeyViewItem_cornerRadius)(id, SEL) = NULL;
 static void (*orig_WBT9Panel_layoutSubviews)(id, SEL) = NULL;
 static void (*orig_WBKeyboardView_layoutSubviews)(id, SEL) = NULL;
+static void (*orig_UIInputVC_textDidChange)(id, SEL, id) = NULL;
+static void (*orig_UIInputVC_viewWillAppear)(id, SEL, BOOL) = NULL;
+
+static void WTBARefreshReturnKeysInView(UIView *root) {
+    if (!root) return;
+    Class returnCls = NSClassFromString(@"WBReturnKeyView");
+    if (!returnCls) return;
+    if ([root isKindOfClass:returnCls]) {
+        SEL updateSel = NSSelectorFromString(@"updateReturnStyle");
+        if ([root respondsToSelector:updateSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(root, updateSel);
+        }
+        [root setNeedsLayout];
+        return;
+    }
+    for (UIView *sub in root.subviews) {
+        WTBARefreshReturnKeysInView(sub);
+    }
+}
+
+static void WTBAUpdateHasTextFromVC(UIInputViewController *vc) {
+    if (!vc || ![vc respondsToSelector:@selector(textDocumentProxy)]) return;
+    id<UITextDocumentProxy> proxy = vc.textDocumentProxy;
+    BOOL hasText = NO;
+    if (proxy) {
+        if ([proxy respondsToSelector:@selector(hasText)]) {
+            hasText = proxy.hasText;
+        }
+        if (!hasText) {
+            NSString *before = proxy.documentContextBeforeInput;
+            NSString *after = proxy.documentContextAfterInput;
+            hasText = (before.length > 0 || after.length > 0);
+        }
+    }
+    if (gWTBAHasText != hasText) {
+        gWTBAHasText = hasText;
+        WTBARefreshReturnKeysInView(vc.view);
+    }
+}
+
+static void wtba_UIInputVC_textDidChange(UIInputViewController *self, SEL _cmd, id textInput) {
+    if (orig_UIInputVC_textDidChange) {
+        orig_UIInputVC_textDidChange(self, _cmd, textInput);
+    }
+    WTBAUpdateHasTextFromVC(self);
+}
+
+static void wtba_UIInputVC_viewWillAppear(UIInputViewController *self, SEL _cmd, BOOL animated) {
+    if (orig_UIInputVC_viewWillAppear) {
+        orig_UIInputVC_viewWillAppear(self, _cmd, animated);
+    }
+    WTBAUpdateHasTextFromVC(self);
+}
+
+static UIColor *wtba_WBReturnKeyView_backgroundColor(UIView *self, SEL _cmd) {
+    UIColor *orig = orig_WBReturnKeyView_backgroundColor ? orig_WBReturnKeyView_backgroundColor(self, _cmd) : nil;
+    Class returnCls = NSClassFromString(@"WBReturnKeyView");
+    if (returnCls && [self isKindOfClass:returnCls] && WTBAIsReturnEmptyDisabled(self, orig)) {
+        BOOL isDark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        if (isDark) {
+            // Official iOS 27 Dark Mode disabled/empty Return key frosted light-grey fill
+            return [UIColor colorWithWhite:1.0 alpha:0.42];
+        }
+        // Official iOS 27 Light Mode disabled/empty Return key soft grey fill
+        return [UIColor colorWithRed:0.78 green:0.80 blue:0.84 alpha:0.78];
+    }
+    return orig;
+}
 
 static void wtba_WBKeyView_layoutSubviews(UIView *self, SEL _cmd) {
     if (orig_WBKeyView_layoutSubviews) {
@@ -471,6 +593,11 @@ static void WTBAInitialize(void) {
 
         Class wbReturnCls = NSClassFromString(@"WBReturnKeyView");
         WTBASwizzle(wbReturnCls, NSSelectorFromString(@"updateReturnStyle"), (IMP)wtba_WBReturnKeyView_updateReturnStyle, (IMP *)&orig_WBReturnKeyView_updateReturnStyle);
+        WTBASwizzle(wbReturnCls, NSSelectorFromString(@"backgroundColorForCurrentState"), (IMP)wtba_WBReturnKeyView_backgroundColor, (IMP *)&orig_WBReturnKeyView_backgroundColor);
+
+        Class inputVCCls = [UIInputViewController class];
+        WTBASwizzle(inputVCCls, @selector(textDidChange:), (IMP)wtba_UIInputVC_textDidChange, (IMP *)&orig_UIInputVC_textDidChange);
+        WTBASwizzle(inputVCCls, @selector(viewWillAppear:), (IMP)wtba_UIInputVC_viewWillAppear, (IMP *)&orig_UIInputVC_viewWillAppear);
 
         Class wbItemCls = NSClassFromString(@"WBKeyViewItem");
         WTBASwizzle(wbItemCls, NSSelectorFromString(@"cornerRadius"), (IMP)wtba_WBKeyViewItem_cornerRadius, (IMP *)&orig_WBKeyViewItem_cornerRadius);
