@@ -18,7 +18,7 @@ static const CGFloat   kWTBAKeyGap           = 6.0;
 
 #pragma mark - Helpers
 
-static UIImage *WTBALoadIcon(const unsigned char *bytes, size_t len, NSString *cacheKey) {
+static UIImage *WTBALoadIcon(const unsigned char *bytes, size_t len, NSString *cacheKey, BOOL asTemplate) {
     static NSMutableDictionary<NSString *, UIImage *> *cache = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -30,7 +30,8 @@ static UIImage *WTBALoadIcon(const unsigned char *bytes, size_t len, NSString *c
     NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:len freeWhenDone:NO];
     UIImage *raw = [UIImage imageWithData:data scale:3.0];
     if (!raw) return nil;
-    img = [raw imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIImageRenderingMode mode = asTemplate ? UIImageRenderingModeAlwaysTemplate : UIImageRenderingModeAlwaysOriginal;
+    img = [raw imageWithRenderingMode:mode];
     cache[cacheKey] = img;
     return img;
 }
@@ -42,49 +43,85 @@ static UIImage *WTBAReturnIconForTitle(NSString *title) {
 
     if ([t isEqualToString:@"换行"] || [t isEqualToString:@"換行"] ||
         [t caseInsensitiveCompare:@"Return"] == NSOrderedSame || [t isEqualToString:@"↵"]) {
-        return WTBALoadIcon(kWTBAIconNewlineBytes, kWTBAIconNewlineLength, @"newline");
+        return WTBALoadIcon(kWTBAIconNewlineBytes, kWTBAIconNewlineLength, @"newline", YES);
     }
     if ([t isEqualToString:@"完成"] || [t isEqualToString:@"已完成"] ||
         [t caseInsensitiveCompare:@"Done"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconDoneBytes, kWTBAIconDoneLength, @"done");
+        return WTBALoadIcon(kWTBAIconDoneBytes, kWTBAIconDoneLength, @"done", YES);
     }
     if ([t isEqualToString:@"确定"] || [t isEqualToString:@"確定"] ||
         [t isEqualToString:@"确认"] || [t isEqualToString:@"確認"] ||
         [t caseInsensitiveCompare:@"OK"] == NSOrderedSame ||
         [t caseInsensitiveCompare:@"Confirm"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconConfirmBytes, kWTBAIconConfirmLength, @"confirm");
+        return WTBALoadIcon(kWTBAIconConfirmBytes, kWTBAIconConfirmLength, @"confirm", YES);
     }
     if ([t isEqualToString:@"发送"] || [t isEqualToString:@"發送"] ||
         [t caseInsensitiveCompare:@"Send"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconSendBytes, kWTBAIconSendLength, @"send");
+        return WTBALoadIcon(kWTBAIconSendBytes, kWTBAIconSendLength, @"send", YES);
     }
     if ([t isEqualToString:@"搜索"] || [t isEqualToString:@"搜尋"] ||
         [t caseInsensitiveCompare:@"Search"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconSearchBytes, kWTBAIconSearchLength, @"search");
+        return WTBALoadIcon(kWTBAIconSearchBytes, kWTBAIconSearchLength, @"search", YES);
     }
     if ([t isEqualToString:@"前往"] || [t caseInsensitiveCompare:@"Go"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconGoBytes, kWTBAIconGoLength, @"go");
+        return WTBALoadIcon(kWTBAIconGoBytes, kWTBAIconGoLength, @"go", YES);
     }
     if ([t isEqualToString:@"下一项"] || [t isEqualToString:@"下一項"] ||
         [t caseInsensitiveCompare:@"Next"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconNextBytes, kWTBAIconNextLength, @"next");
+        return WTBALoadIcon(kWTBAIconNextBytes, kWTBAIconNextLength, @"next", YES);
     }
     if ([t isEqualToString:@"加入"] || [t caseInsensitiveCompare:@"Join"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconJoinBytes, kWTBAIconJoinLength, @"join");
+        return WTBALoadIcon(kWTBAIconJoinBytes, kWTBAIconJoinLength, @"join", YES);
     }
     if ([t isEqualToString:@"继续"] || [t isEqualToString:@"繼續"] ||
         [t caseInsensitiveCompare:@"Continue"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconContinueBytes, kWTBAIconContinueLength, @"continue");
+        return WTBALoadIcon(kWTBAIconContinueBytes, kWTBAIconContinueLength, @"continue", YES);
     }
     if ([t isEqualToString:@"路线"] || [t isEqualToString:@"路線"] ||
         [t caseInsensitiveCompare:@"Route"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconRouteBytes, kWTBAIconRouteLength, @"route");
+        return WTBALoadIcon(kWTBAIconRouteBytes, kWTBAIconRouteLength, @"route", YES);
     }
     if ([t isEqualToString:@"紧急电话"] || [t isEqualToString:@"緊急電話"] ||
         [t caseInsensitiveCompare:@"Emergency Call"] == NSOrderedSame) {
-        return WTBALoadIcon(kWTBAIconEmergencyBytes, kWTBAIconEmergencyLength, @"emergency");
+        return WTBALoadIcon(kWTBAIconEmergencyBytes, kWTBAIconEmergencyLength, @"emergency", YES);
     }
     return nil;
+}
+
+static UIColor *WTBAReturnIconTintForKey(UIView *returnKey) {
+    BOOL isDark = (returnKey.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    UIColor *bg = nil;
+
+    // 1. Read live backgroundColorForCurrentState (includes BetterWetype's active blue override!)
+    SEL bgSel = NSSelectorFromString(@"backgroundColorForCurrentState");
+    if ([returnKey respondsToSelector:bgSel]) {
+        id val = ((id (*)(id, SEL))objc_msgSend)(returnKey, bgSel);
+        if ([val isKindOfClass:[UIColor class]]) bg = (UIColor *)val;
+    }
+    if (!bg) bg = returnKey.backgroundColor;
+    if ((!bg || CGColorGetAlpha(bg.CGColor) < 0.02) && returnKey.layer.backgroundColor) {
+        bg = [UIColor colorWithCGColor:returnKey.layer.backgroundColor];
+    }
+
+    if (bg) {
+        UIColor *resolved = [bg resolvedColorWithTraitCollection:returnKey.traitCollection];
+        CGFloat r = 0, g = 0, b = 0, a = 0;
+        if ([resolved getRed:&r green:&g blue:&b alpha:&a]) {
+            // Saturated blue/green accent key OR dark key -> pure white icon
+            BOOL isAccent = (a > 0.45) && ((b - r > 0.25) || (g - r > 0.25));
+            CGFloat lum = a * (0.299 * r + 0.587 * g + 0.114 * b) + (1.0 - a) * (isDark ? 0.12 : 0.90);
+            if (isAccent || lum < 0.58) {
+                return [UIColor whiteColor];
+            }
+            return [UIColor blackColor];
+        }
+        CGFloat w = 0;
+        if ([resolved getWhite:&w alpha:&a]) {
+            CGFloat lum = a * w + (1.0 - a) * (isDark ? 0.12 : 0.90);
+            return lum < 0.58 ? [UIColor whiteColor] : [UIColor blackColor];
+        }
+    }
+    return isDark ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 static NSString *WTBAKeyName(UIView *keyView) {
@@ -182,6 +219,7 @@ static void WTBAApplyReturnIcon(UIView *returnKey) {
         sz, sz
     );
     if (overlay.image != icon) overlay.image = icon;
+    overlay.tintColor = WTBAReturnIconTintForKey(returnKey);
     overlay.hidden = NO;
     [returnKey bringSubviewToFront:overlay];
 
@@ -206,7 +244,7 @@ static void WTBAApplySpaceIcon(UIView *keyView) {
         return;
     }
 
-    UIImage *wave = WTBALoadIcon(kWTBAIconSpaceBytes, kWTBAIconSpaceLength, @"space");
+    UIImage *wave = WTBALoadIcon(kWTBAIconSpaceBytes, kWTBAIconSpaceLength, @"space", NO);
     if (!wave) return;
 
     if (!overlay) {
